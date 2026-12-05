@@ -66,7 +66,7 @@ class KeyboardRuntimeTest {
     private val staticLabels = ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" +
         "@#$%&*-+()!\"':;/?.,⇧⌫").map { it.toString() }.toSet() +
         setOf("Settings", "Switch", "Hide", "Shift", "Shift on", "Letters", "Numbers and symbols",
-            "ABC", "?123", "English", "Space", "Delete", "Next", "Done", "Enter", "Caps lock on",
+            "ABC", "?123", "English", "Space", "Delete", "Next", "Done", "Enter", "Caps lock on", "Caps lock control", "Caps", "CAPS",
             "Offline · English", "Private field")
 
     private fun imeKeyDiagnostics(root: AccessibilityNodeInfo?): List<String> {
@@ -115,11 +115,13 @@ class KeyboardRuntimeTest {
         val now = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
             bounds.exactCenterX(), bounds.exactCenterY(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-        lastTouch = "$label bounds=$bounds"
+        lastTouch = "$label bounds=$bounds requestedHoldMs=$holdMillis"
         try {
             assertTrue("Touch down rejected: $label", automation.injectInputEvent(down, true))
             SystemClock.sleep(holdMillis)
-            val up = MotionEvent.obtain(now, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP,
+            val released = SystemClock.uptimeMillis()
+            lastTouch = "$label bounds=$bounds requestedHoldMs=$holdMillis actualHoldMs=${released - now}"
+            val up = MotionEvent.obtain(now, released, MotionEvent.ACTION_UP,
                 bounds.exactCenterX(), bounds.exactCenterY(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
             try {
                 assertTrue("Touch up rejected: $label", automation.injectInputEvent(up, true))
@@ -224,7 +226,22 @@ class KeyboardRuntimeTest {
             visible("Shift")
             key("Delete")
             textEquals(editor, "QA plain editor", "hi ")
-            key("Shift", ViewConfiguration.getLongPressTimeout().toLong() + 150)
+            // Independent tap path first: an explicit, accessible switch must work even
+            // when the long-press path is difficult to perform.
+            key("Caps lock control")
+            visible("Caps lock on")
+            key("A")
+            textEquals(editor, "QA plain editor", "hi A")
+            key("B")
+            textEquals(editor, "QA plain editor", "hi AB")
+            key("Caps lock control")
+            visible("Shift")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi A")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi ")
+            // Keep the original gesture acceptance gate. No retry or substitution.
+            key("Shift", maxOf(1000L, ViewConfiguration.getLongPressTimeout().toLong() + 300L))
             visible("Caps lock on")
             key("A")
             textEquals(editor, "QA plain editor", "hi A")
