@@ -11,3 +11,6 @@
 
 ## Next acceptance
 Exercise setup and keyboard selection, actual text commit, deletion/selection, editor action, sensitive-field transitions, light/dark, landscape and TalkBack on dedicated synthetic-data QA devices. Validate GC UI visual references, dependency licensing/SBOM/security, target SDK and integration applicability. Retain truthful unsupported feature status.
+
+## Hosted CI provisioning correction
+First GitHub run 47508284203 failed before application compilation: sdkmanager was not available. The workflow now uses pinned MIT-licensed android-actions/setup-android v4.0.4 (be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd), reviewed action metadata and installer source, before installing SDK packages. The local APK and runtime source are unchanged; remote rerun outcome remains separate.
