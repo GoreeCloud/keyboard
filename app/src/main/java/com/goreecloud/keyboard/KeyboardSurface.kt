@@ -30,7 +30,12 @@ import androidx.compose.ui.unit.sp
     val compact = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val height = if (compact) 36.dp else 48.dp
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().background(colors.background).padding(horizontal = 5.dp, vertical = 4.dp),
+    // Reserve only the navigation and mandatory gesture areas that actually
+    // reach this IME window. Do not consume the IME inset itself.
+    val touchInsets = WindowInsets.navigationBars.union(WindowInsets.mandatorySystemGestures)
+        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    Column(Modifier.fillMaxWidth().background(colors.background)
+        .windowInsetsPadding(touchInsets).padding(horizontal = 5.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
