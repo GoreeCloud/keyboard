@@ -119,14 +119,61 @@ class SuggestionCommitAdapterTest {
     }
 
     @Test fun rejectionAndExceptionNeverRetry() {
-        for (failed in listOf(RecordingEditor(accepted = false), RecordingEditor(throws = true))) {
-            live = target(failed)
+        for ((index, failed) in listOf(RecordingEditor(accepted = false), RecordingEditor(throws = true)).withIndex()) {
+            live = target(failed, composition(generation = index.toLong() + 1))
             begin()
             val candidate = preview()
             assertEquals(CommitResult.EDITOR_REJECTED_OR_UNKNOWN, adapter.select(candidate, 0))
             assertEquals(CommitResult.STALE_OR_DENIED, adapter.select(candidate, 0))
             assertEquals(listOf("commitText"), failed.operations)
+            assertNull(adapter.preview())
+            adapter.clear()
+            assertNull(adapter.preview())
+            assertEquals(listOf("commitText"), failed.operations)
         }
+    }
+
+    @Test fun attemptedCompositionCannotBePreviewedAgainAcrossLifecycleCalls() {
+        begin()
+        assertEquals(CommitResult.APPLIED, adapter.select(preview(), 0))
+        assertNull(adapter.preview())
+        adapter.clear()
+        assertNull(adapter.preview())
+        adapter.finish()
+        begin()
+        assertNull(adapter.preview())
+        assertEquals(1, editor.operations.size)
+    }
+
+    @Test fun newerRevisionAndGenerationCanBeUsedButOlderOnesCannot() {
+        begin()
+        live = target(composition = composition(generation = 3, revision = 5))
+        assertEquals(CommitResult.APPLIED, adapter.select(preview(), 0))
+        live = target(composition = composition(generation = 3, revision = 4))
+        assertNull(adapter.preview())
+        live = target(composition = composition(generation = 3, revision = 6))
+        assertEquals(CommitResult.APPLIED, adapter.select(preview(), 0))
+        live = target(composition = composition(generation = 4, revision = 0))
+        assertEquals(CommitResult.APPLIED, adapter.select(preview(), 0))
+        live = target(composition = composition(generation = 3, revision = 99))
+        assertNull(adapter.preview())
+        assertEquals(3, editor.operations.size)
+    }
+
+    @Test fun changingTokenOrConnectionDoesNotReviveAnAttemptedRevision() {
+        begin()
+        assertEquals(CommitResult.APPLIED, adapter.select(preview(), 0))
+        val other = RecordingEditor()
+        live = target(other, composition(token = "hel"))
+        assertNull(adapter.preview())
+        assertTrue(other.operations.isEmpty())
+    }
+
+    @Test fun deniedIndexDoesNotBurnAnUnattemptedRevision() {
+        begin()
+        assertEquals(CommitResult.STALE_OR_DENIED, adapter.select(preview(), 99))
+        assertEquals(CommitResult.APPLIED, adapter.select(preview(), 0))
+        assertEquals(1, editor.operations.size)
     }
 
     @Test fun lastMomentConnectionChangeIsDenied() {
