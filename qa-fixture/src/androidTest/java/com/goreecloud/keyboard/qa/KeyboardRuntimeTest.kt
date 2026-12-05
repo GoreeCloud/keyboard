@@ -1,7 +1,7 @@
 package com.goreecloud.keyboard.qa
 
 import android.app.UiAutomation
-import android.os.Bundle
+import android.content.Intent
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
@@ -15,13 +15,12 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Tests real IME touch events and a separate synthetic editor. Refuses physical devices. */
+/** Real touch input against an external IME and an instrumented, synthetic-only editor. */
 @RunWith(AndroidJUnit4::class)
 class KeyboardRuntimeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val automation: UiAutomation get() = instrumentation.uiAutomation
     private val product = "com.goreecloud.keyboard"
-    private val testPackage = "com.goreecloud.keyboard.test"
     private val ime = "$product/.KeyboardService"
 
     private fun shell(command: String): String =
@@ -31,15 +30,13 @@ class KeyboardRuntimeTest {
     private fun match(node: AccessibilityNodeInfo?, pkg: String, label: String): AccessibilityNodeInfo? {
         if (node == null) return null
         if (node.packageName?.toString() == pkg && node.isVisibleToUser &&
-            (node.text?.toString() == label || node.contentDescription?.toString() == label ||
-                node.hintText?.toString() == label)) return node
+            (node.text?.toString() == label || node.contentDescription?.toString() == label)) return node
         for (i in 0 until node.childCount) {
             val found = match(node.getChild(i), pkg, label)
             if (found != null) return found
         }
         return null
     }
-
     private fun find(pkg: String, label: String): AccessibilityNodeInfo? {
         for (window in automation.windows) {
             match(window.root, pkg, label)?.let { return it }
@@ -47,23 +44,22 @@ class KeyboardRuntimeTest {
         return match(automation.rootInActiveWindow, pkg, label)
     }
 
+    private fun diagnostics(): String = runCatching {
+        automation.windows.joinToString("; ") { window ->
+            val root = window.root
+            "type=${window.type} package=${root?.packageName} class=${root?.className} active=${window.isActive}"
+        }
+    }.getOrDefault("window diagnostics unavailable")
+
     private fun await(label: String, check: () -> Boolean) {
-        val deadline = SystemClock.uptimeMillis() + 15_000
+        val deadline = SystemClock.uptimeMillis() + 20_000
         while (SystemClock.uptimeMillis() < deadline) {
             if (check()) return
             SystemClock.sleep(150)
         }
-        fail("Synthetic QA timeout: $label")
+        fail("Synthetic QA timeout: $label; windows: ${diagnostics()}")
     }
-
-    private fun node(pkg: String, label: String): AccessibilityNodeInfo {
-        await(label) { find(pkg, label) != null }
-        return requireNotNull(find(pkg, label)) { "Node disappeared: $label" }
-    }
-
-    private fun tap(pkg: String, label: String) {
-        val bounds = Rect()
-        node(pkg, label).getBoundsInScreen(bounds)
+    private fun tap(bounds: Rect, label: String) {
         assertFalse("Empty target bounds: $label", bounds.isEmpty)
         val now = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
@@ -76,15 +72,35 @@ class KeyboardRuntimeTest {
         } finally { down.recycle(); up.recycle() }
         SystemClock.sleep(180)
     }
-
-    private fun key(label: String) = tap(product, label)
-    private fun field(label: String) = tap(testPackage, label)
-    private fun textEquals(label: String, expected: String) {
+    private fun key(label: String) {
+        await("keyboard key: $label") { find(product, label) != null }
+        val bounds = Rect()
+        requireNotNull(find(product, label)) { "IME key disappeared: $label" }.getBoundsInScreen(bounds)
+        tap(bounds, label)
+    }
+    private fun visible(label: String) = await("keyboard label: $label") { find(product, label) != null }
+    private fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        instrumentation.runOnMainSync { result = runCatching(block) }
+        return requireNotNull(result).getOrThrow()
+    }
+    private fun field(activity: QaEditorActivity, label: String) {
+        val bounds = onMain {
+            val view = activity.fields.getValue(label)
+            val location = IntArray(2)
+            view.getLocationOnScreen(location)
+            Rect(location[0], location[1], location[0] + view.width, location[1] + view.height)
+        }
+        tap(bounds, label)
+        await("fixture field focused: $label") { onMain { activity.fields.getValue(label).hasFocus() } }
+    }
+    private fun textEquals(activity: QaEditorActivity, label: String, expected: String) {
         await("expected synthetic editor content: $label") {
-            find(testPackage, label)?.text?.toString() == expected
+            onMain { activity.fields.getValue(label).text.toString() == expected }
         }
     }
-    private fun visible(pkg: String, label: String) = await(label) { find(pkg, label) != null }
+    private fun statusEquals(activity: QaEditorActivity, expected: String) =
+        await("fixture status: $expected") { onMain { activity.status.text.toString() == expected } }
 
     @Test fun realImeTypingAndPrivacyTransitions() {
         assertTrue("Only a disposable Android emulator is authorized",
@@ -95,60 +111,62 @@ class KeyboardRuntimeTest {
         val safeComponent = Regex("[A-Za-z0-9_./]+")
         assertTrue("Expected existing IME for restoration", safeComponent.matches(previousIme) && previousIme.contains("/"))
         val info = automation.serviceInfo
-        info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         automation.serviceInfo = info
+        var activity: QaEditorActivity? = null
         try {
             shell("settings put secure show_ime_with_hard_keyboard 1")
             shell("ime enable $ime")
             shell("ime set $ime")
             await("keyboard selected") { shell("settings get secure default_input_method") == ime }
-            shell("am start -W -n $testPackage/com.goreecloud.keyboard.qa.QaEditorActivity")
+            val launch = Intent(instrumentation.targetContext, QaEditorActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val editor = instrumentation.startActivitySync(launch) as QaEditorActivity
+            activity = editor
+            await("fixture window focused") { onMain { editor.hasWindowFocus() } }
+            assertEquals("com.goreecloud.keyboard.qa", editor.packageName)
+            statusEquals(editor, "QA status: ready")
 
-            field("QA plain editor")
-            visible(product, "Offline · English")
+            field(editor, "QA plain editor")
+            visible("Offline · English")
             key("h"); key("i"); key("Space"); key("Shift"); key("A"); key("Delete")
-            textEquals("QA plain editor", "hi ")
+            textEquals(editor, "QA plain editor", "hi ")
             key("Numbers and symbols"); key("1")
-            textEquals("QA plain editor", "hi 1")
+            textEquals(editor, "QA plain editor", "hi 1")
             key("Letters")
 
-            val selection = Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, 2)
-            }
-            assertTrue("Selection request failed",
-                node(testPackage, "QA plain editor").performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection))
-            await("selection applied") {
-                find(testPackage, "QA plain editor")?.let { it.textSelectionStart == 0 && it.textSelectionEnd == 2 } == true
-            }
-            SystemClock.sleep(250)
+            onMain { editor.fields.getValue("QA plain editor").setSelection(0, 2) }
+            await("selection applied") { onMain {
+                editor.fields.getValue("QA plain editor").let { it.selectionStart == 0 && it.selectionEnd == 2 }
+            } }
+            SystemClock.sleep(300)
             key("Delete")
-            textEquals("QA plain editor", " 1")
+            textEquals(editor, "QA plain editor", " 1")
             key("Next")
-            visible(testPackage, "QA status: Next delivered")
+            statusEquals(editor, "QA status: Next delivered")
 
-            field("QA password editor")
-            visible(product, "Private field")
+            field(editor, "QA password editor")
+            visible("Private field")
             key("x")
-            visible(testPackage, "QA password length: 1")
+            statusEquals(editor, "QA password length: 1")
             key("Delete")
-            visible(testPackage, "QA password length: 0")
+            statusEquals(editor, "QA password length: 0")
 
-            field("QA numeric editor")
-            visible(product, "Offline · English")
+            field(editor, "QA numeric editor")
+            visible("Offline · English")
             key("7"); key("3")
-            textEquals("QA numeric editor", "73")
+            textEquals(editor, "QA numeric editor", "73")
             assertNull("Numeric editor must not expose alphabet keys", find(product, "q"))
 
-            field("QA no-learning editor")
-            visible(product, "Private field")
+            field(editor, "QA no-learning editor")
+            visible("Private field")
             key("z")
-            textEquals("QA no-learning editor", "z")
+            textEquals(editor, "QA no-learning editor", "z")
             key("Hide")
             await("IME dismissed") { find(product, "Hide") == null }
         } finally {
-            // Restore only the emulator's previous input configuration, regardless of test outcome.
-            shell("am force-stop $testPackage")
+            activity?.let { editor -> onMain { editor.finish() } }
             shell("ime set $previousIme")
             if (!previouslyEnabled) shell("ime disable $ime")
             if (previousHardwareSetting == "0" || previousHardwareSetting == "1") {

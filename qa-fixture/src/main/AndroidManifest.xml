@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Test-only standalone synthetic editor. Never ship this module in the product. -->
+    <application android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:label="Keyboard QA fixture" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".QaEditorActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"/>
+    </application>
+</manifest>

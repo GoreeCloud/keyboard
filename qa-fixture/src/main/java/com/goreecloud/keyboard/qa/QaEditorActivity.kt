@@ -11,8 +11,12 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** An isolated synthetic editor in the test APK, not a shipped keyboard feature. */
+/** Standalone synthetic editor, not a shipped keyboard feature. */
 class QaEditorActivity : Activity() {
+    val fields = linkedMapOf<String, EditText>()
+    lateinit var status: TextView
+        private set
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val density = resources.displayMetrics.density
@@ -27,7 +31,7 @@ class QaEditorActivity : Activity() {
                 insets
             }
         }
-        val status = TextView(this).apply {
+        status = TextView(this).apply {
             text = "QA status: ready"
             setTextSize(16f)
         }
@@ -36,15 +40,13 @@ class QaEditorActivity : Activity() {
             EditText(this).apply {
                 hint = name
                 contentDescription = name
-                inputType = type
-                imeOptions = options
                 setSingleLine(true)
-                // Single-line configuration can change editor flags; restore the exact QA options.
                 inputType = type
                 imeOptions = options
                 isSaveEnabled = false
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 root.addView(this, LinearLayout.LayoutParams(-1, dp(52)))
+                fields[name] = this
             }
         val plain = field("QA plain editor", InputType.TYPE_CLASS_TEXT, EditorInfo.IME_ACTION_NEXT)
         plain.setOnEditorActionListener { _, action, _ ->

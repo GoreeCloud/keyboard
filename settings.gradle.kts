@@ -5,3 +5,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Keyboard"
 include(":app")
+include(":qa-fixture")
