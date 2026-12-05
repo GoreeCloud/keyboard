@@ -3,3 +3,4 @@
 ## 2026-12-05 — development candidates (not a release)
 - Prior 370da8b debug artifact: approved icon, offline manifest, physical basic typing and symbol transition passed; hosted runtime failed.
 - New candidate: session-scoped one-shot shift and long-press Caps Lock, seven unit tests and extended real-touch assertions. Qualification pending.
+- Added read-only owner update preflight and 15 regression cases; signing-key provisioning and migration remain blocked.
