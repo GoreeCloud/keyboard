@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Synthetic editor exists ONLY in the instrumentation APK, never in the product APK. -->
+    <application android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name="com.goreecloud.keyboard.qa.QaEditorActivity"
+            android:exported="true" android:windowSoftInputMode="adjustResize|stateAlwaysHidden"/>
+    </application>
+</manifest>
