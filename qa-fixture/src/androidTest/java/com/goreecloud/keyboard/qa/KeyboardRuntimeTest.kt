@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,6 +23,8 @@ class KeyboardRuntimeTest {
     private val automation: UiAutomation get() = instrumentation.uiAutomation
     private val product = "com.goreecloud.keyboard"
     private val ime = "$product/.KeyboardService"
+    private var activeFixture: QaEditorActivity? = null
+    private var lastTouch = "none"
 
     private fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
@@ -39,9 +42,11 @@ class KeyboardRuntimeTest {
     }
     private fun find(pkg: String, label: String): AccessibilityNodeInfo? {
         for (window in automation.windows) {
+            if (pkg == product && window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
             match(window.root, pkg, label)?.let { return it }
         }
-        return match(automation.rootInActiveWindow, pkg, label)
+        // Never resolve a keyboard target from a launcher or another application.
+        return if (pkg == product) null else match(automation.rootInActiveWindow, pkg, label)
     }
 
     // Only system-owned window text is included, and only on a disposable synthetic emulator.
@@ -71,33 +76,50 @@ class KeyboardRuntimeTest {
             if (check()) return
             SystemClock.sleep(150)
         }
-        fail("Synthetic QA timeout: $label; windows: ${diagnostics()}")
+        fail("Synthetic QA timeout: $label; last touch: $lastTouch; windows: ${diagnostics()}")
     }
     private fun tap(bounds: Rect, label: String) {
         assertFalse("Empty target bounds: $label", bounds.isEmpty)
         val now = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
             bounds.exactCenterX(), bounds.exactCenterY(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-        val up = MotionEvent.obtain(now, now + 35, MotionEvent.ACTION_UP,
-            bounds.exactCenterX(), bounds.exactCenterY(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+        lastTouch = "$label bounds=$bounds"
         try {
             assertTrue("Touch down rejected: $label", automation.injectInputEvent(down, true))
-            assertTrue("Touch up rejected: $label", automation.injectInputEvent(up, true))
-        } finally { down.recycle(); up.recycle() }
+            SystemClock.sleep(35)
+            val up = MotionEvent.obtain(now, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            try {
+                assertTrue("Touch up rejected: $label", automation.injectInputEvent(up, true))
+            } finally { up.recycle() }
+        } finally { down.recycle() }
         SystemClock.sleep(180)
     }
     private fun key(label: String) {
-        // Resolve and capture the bounds in one polling operation. Compose may
-        // replace its accessibility node between independent tree queries.
+        val editor = requireNotNull(activeFixture)
+        await("fixture focused before key: $label") { onMain { editor.hasWindowFocus() } }
+        // Resolve the target and its actual IME window from the same snapshot.
+        // Require stable bounds before touching, not a second independent lookup.
+        var previous: Rect? = null
         var target: Rect? = null
-        await("keyboard key with visible bounds: $label") {
-            val node = find(product, label)
-            val bounds = Rect()
-            if (node != null) node.getBoundsInScreen(bounds)
-            if (node == null || bounds.isEmpty) false
-            else { target = bounds; true }
+        await("stable IME key with visible bounds: $label") {
+            val candidate = automation.windows.asSequence()
+                .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                .mapNotNull { window ->
+                    val node = match(window.root, product, label) ?: return@mapNotNull null
+                    val bounds = Rect().also { node.getBoundsInScreen(it) }
+                    val area = Rect().also { window.getBoundsInScreen(it) }
+                    bounds.takeIf { !it.isEmpty && area.contains(it.centerX(), it.centerY()) }
+                }.firstOrNull()
+            val stable = candidate != null && candidate == previous
+            previous = candidate
+            if (stable) target = candidate
+            stable
         }
+        assertTrue("Fixture lost focus before touch $label; ${diagnostics()}", onMain { editor.hasWindowFocus() })
         tap(requireNotNull(target), label)
+        // Do not re-open the editor or retry a touch: that would hide a navigation regression.
+        await("fixture focused after key: $label") { onMain { editor.hasWindowFocus() } }
     }
     private fun visible(label: String) = await("keyboard label: $label") { find(product, label) != null }
     private fun <T> onMain(block: () -> T): T {
@@ -144,6 +166,7 @@ class KeyboardRuntimeTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val editor = instrumentation.startActivitySync(launch) as QaEditorActivity
             activity = editor
+            activeFixture = editor
             await("fixture window focused before IME switch") { onMain { editor.hasWindowFocus() } }
             assertEquals("com.goreecloud.keyboard.qa", editor.packageName)
             statusEquals(editor, "QA status: ready")
@@ -202,6 +225,7 @@ class KeyboardRuntimeTest {
             key("Hide")
             await("IME dismissed") { find(product, "Hide") == null }
         } finally {
+            activeFixture = null
             activity?.let { editor -> onMain { editor.finish() } }
             shell("ime set $previousIme")
             if (!previouslyEnabled) shell("ime disable $ime")
