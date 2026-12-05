@@ -11,7 +11,7 @@ concurrency:
 jobs:
   foundation:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
@@ -22,14 +22,30 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - name: Install required Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - name: Test bounded CI retry policy
+        run: bash scripts/test-ci-build.sh
       - name: Build, unit test and lint
-        run: ./gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug
+        run: bash scripts/ci-build.sh
       - name: Test permission policy verifier
         run: python3 -m unittest discover -s scripts
       - name: Verify offline APK permission boundary
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk > /tmp/keyboard-apk-permissions.txt
           python3 scripts/verify_offline_permissions.py /tmp/keyboard-apk-permissions.txt
+      - name: Stage verified APKs
+        run: |
+          mkdir qa-apks
+          cp app/build/outputs/apk/debug/app-debug.apk qa-apks/
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk qa-apks/
+          cd qa-apks
+          sha256sum app-debug.apk app-debug-androidTest.apk > SHA256SUMS
+      - name: Upload same-run QA APKs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: keyboard-qa-apks
+          path: qa-apks/
+          if-no-files-found: error
+          retention-days: 3
   runtime:
     needs: foundation
     runs-on: ubuntu-latest
@@ -41,10 +57,13 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-      - name: Build product and instrumentation APKs
-        run: |
-          sdkmanager "platforms;android-36" "build-tools;35.0.0"
-          ./gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Download APKs built and checked by foundation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: keyboard-qa-apks
+          path: qa-apks
+      - name: Verify APK transfer
+        run: cd qa-apks && sha256sum --strict -c SHA256SUMS
       - name: Enable KVM access on disposable runner
         run: |
           test -e /dev/kvm
@@ -62,4 +81,4 @@ jobs:
           ram-size: 2048M
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash scripts/run-emulator-qa.sh
+          script: bash scripts/run-emulator-qa.sh qa-apks/app-debug.apk qa-apks/app-debug-androidTest.apk
