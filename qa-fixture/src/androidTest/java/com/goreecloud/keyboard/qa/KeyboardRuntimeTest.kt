@@ -44,11 +44,25 @@ class KeyboardRuntimeTest {
         return match(automation.rootInActiveWindow, pkg, label)
     }
 
+    // Only system-owned window text is included, and only on a disposable synthetic emulator.
+    private fun systemLabels(node: AccessibilityNodeInfo?, labels: MutableList<String>, depth: Int = 0) {
+        if (node == null || depth > 8 || labels.size >= 12) return
+        if (node.packageName?.toString() in setOf("android", "com.android.systemui")) {
+            node.text?.toString()?.take(160)?.takeIf { it.isNotBlank() }?.let { labels.add(it) }
+        }
+        for (i in 0 until node.childCount) {
+            if (labels.size >= 12) break
+            systemLabels(node.getChild(i), labels, depth + 1)
+        }
+    }
     private fun diagnostics(): String = runCatching {
         automation.windows.joinToString("; ") { window ->
             val root = window.root
-            "type=${window.type} package=${root?.packageName} class=${root?.className} active=${window.isActive}"
-        }
+            val labels = mutableListOf<String>()
+            systemLabels(root, labels)
+            "type=${window.type} package=${root?.packageName} class=${root?.className} active=${window.isActive} systemLabels=$labels"
+        } + "; focus=" + shell("dumpsys window").lineSequence()
+            .filter { it.contains("mCurrentFocus=") || it.contains("mFocusedApp=") }.take(6).joinToString("; ")
     }.getOrDefault("window diagnostics unavailable")
 
     private fun await(label: String, check: () -> Boolean) {
@@ -116,17 +130,20 @@ class KeyboardRuntimeTest {
         automation.serviceInfo = info
         var activity: QaEditorActivity? = null
         try {
-            shell("settings put secure show_ime_with_hard_keyboard 1")
-            shell("ime enable $ime")
-            shell("ime set $ime")
-            await("keyboard selected") { shell("settings get secure default_input_method") == ime }
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
             val launch = Intent(instrumentation.targetContext, QaEditorActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val editor = instrumentation.startActivitySync(launch) as QaEditorActivity
             activity = editor
-            await("fixture window focused") { onMain { editor.hasWindowFocus() } }
+            await("fixture window focused before IME switch") { onMain { editor.hasWindowFocus() } }
             assertEquals("com.goreecloud.keyboard.qa", editor.packageName)
             statusEquals(editor, "QA status: ready")
+            shell("settings put secure show_ime_with_hard_keyboard 1")
+            shell("ime enable $ime")
+            shell("ime set $ime")
+            await("keyboard selected") { shell("settings get secure default_input_method") == ime }
+            await("fixture window focused after IME switch") { onMain { editor.hasWindowFocus() } }
 
             field(editor, "QA plain editor")
             visible("Offline · English")
