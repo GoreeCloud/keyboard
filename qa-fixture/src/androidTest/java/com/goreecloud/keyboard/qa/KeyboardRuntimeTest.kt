@@ -60,12 +60,43 @@ class KeyboardRuntimeTest {
             systemLabels(node.getChild(i), labels, depth + 1)
         }
     }
+    // Only static, allowlisted key labels from the product IME are recorded.
+    // Never enumerate editor text, suggestions, or arbitrary descriptions.
+    private val staticLabels = ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" +
+        "@#$%&*-+()!\"':;/?.,⇧⌫").map { it.toString() }.toSet() +
+        setOf("Settings", "Switch", "Hide", "Shift", "Shift on", "Letters", "Numbers and symbols",
+            "ABC", "?123", "English", "Space", "Delete", "Next", "Done", "Enter",
+            "Offline · English", "Private field")
+
+    private fun imeKeyDiagnostics(root: AccessibilityNodeInfo?): List<String> {
+        val result = mutableListOf<String>()
+        var remaining = 160
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 12 || remaining-- <= 0 || result.size >= 64) return
+            if (node.packageName?.toString() == product) {
+                val labels = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                    .filter { it in staticLabels }.distinct()
+                if (labels.isNotEmpty()) {
+                    val bounds = Rect().also { node.getBoundsInScreen(it) }
+                    result.add("$labels visible=${node.isVisibleToUser} enabled=${node.isEnabled} clickable=${node.isClickable} bounds=$bounds")
+                }
+            }
+            for (i in 0 until node.childCount) {
+                if (remaining <= 0 || result.size >= 64) break
+                walk(node.getChild(i), depth + 1)
+            }
+        }
+        walk(root, 0)
+        return result
+    }
+
     private fun diagnostics(): String = runCatching {
         automation.windows.joinToString("; ") { window ->
             val root = window.root
             val labels = mutableListOf<String>()
             systemLabels(root, labels)
-            "type=${window.type} package=${root?.packageName} class=${root?.className} active=${window.isActive} systemLabels=$labels"
+            val keys = if (window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) imeKeyDiagnostics(root) else emptyList()
+            "type=${window.type} package=${root?.packageName} class=${root?.className} active=${window.isActive} systemLabels=$labels staticImeKeys=$keys"
         } + "; focus=" + shell("dumpsys window").lineSequence()
             .filter { it.contains("mCurrentFocus=") || it.contains("mFocusedApp=") }.take(6).joinToString("; ")
     }.getOrDefault("window diagnostics unavailable")
@@ -107,6 +138,7 @@ class KeyboardRuntimeTest {
                 .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
                 .mapNotNull { window ->
                     val node = match(window.root, product, label) ?: return@mapNotNull null
+                    if (!node.isEnabled) return@mapNotNull null
                     val bounds = Rect().also { node.getBoundsInScreen(it) }
                     val area = Rect().also { window.getBoundsInScreen(it) }
                     bounds.takeIf { !it.isEmpty && area.contains(it.centerX(), it.centerY()) }
@@ -191,9 +223,15 @@ class KeyboardRuntimeTest {
             visible("Shift")
             key("Delete")
             textEquals(editor, "QA plain editor", "hi ")
-            key("Numbers and symbols"); key("1")
+            key("Numbers and symbols")
+            visible("Letters")
+            assertNull("Symbol layout must not expose alphabet keys", find(product, "q"))
+            key("1")
             textEquals(editor, "QA plain editor", "hi 1")
             key("Letters")
+            visible("Numbers and symbols")
+            visible("q")
+            assertNull("Alphabet layout must not expose number-row keys", find(product, "1"))
 
             onMain { editor.fields.getValue("QA plain editor").setSelection(0, 2) }
             await("selection applied") { onMain {

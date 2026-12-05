@@ -68,12 +68,16 @@ import androidx.compose.ui.unit.sp
             }
         } else {
             val rows = if (symbols) listOf("1234567890", "@#$%&*-+()", "!\"':;/?") else listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+            // Mode changes replace the character-key semantics rather than reusing
+            // alphabetic node identities for unrelated symbols.
+            key(symbols) {
             rows.forEachIndexed { i, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     if (i == 1 && !symbols) Spacer(Modifier.weight(.5f))
-                    if (i == 2) Key(if (symbols) "ABC" else "⇧", Modifier.weight(1.4f), height,
-                        if (symbols) "Letters" else if (shifted) "Shift on" else "Shift", true, shifted && !symbols) {
-                        if (symbols) symbols = false else shifted = !shifted
+                    if (i == 2 && symbols) Spacer(Modifier.weight(1.4f))
+                    if (i == 2 && !symbols) Key("⇧", Modifier.weight(1.4f), height,
+                        if (shifted) "Shift on" else "Shift", true, shifted) {
+                        shifted = !shifted
                     }
                     row.forEach { c ->
                         val value = if (shifted && !symbols) c.uppercaseChar().toString() else c.toString()
@@ -85,6 +89,7 @@ import androidx.compose.ui.unit.sp
                     if (i == 2) Key("⌫", Modifier.weight(1.4f), height, "Delete", true, onClick = onDelete)
                     if (i == 1 && !symbols) Spacer(Modifier.weight(.5f))
                 }
+            }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Key(if (symbols) "ABC" else "?123", Modifier.weight(1.45f), height,
