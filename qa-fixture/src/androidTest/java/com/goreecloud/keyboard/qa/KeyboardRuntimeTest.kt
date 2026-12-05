@@ -87,10 +87,17 @@ class KeyboardRuntimeTest {
         SystemClock.sleep(180)
     }
     private fun key(label: String) {
-        await("keyboard key: $label") { find(product, label) != null }
-        val bounds = Rect()
-        requireNotNull(find(product, label)) { "IME key disappeared: $label" }.getBoundsInScreen(bounds)
-        tap(bounds, label)
+        // Resolve and capture the bounds in one polling operation. Compose may
+        // replace its accessibility node between independent tree queries.
+        var target: Rect? = null
+        await("keyboard key with visible bounds: $label") {
+            val node = find(product, label)
+            val bounds = Rect()
+            if (node != null) node.getBoundsInScreen(bounds)
+            if (node == null || bounds.isEmpty) false
+            else { target = bounds; true }
+        }
+        tap(requireNotNull(target), label)
     }
     private fun visible(label: String) = await("keyboard label: $label") { find(product, label) != null }
     private fun <T> onMain(block: () -> T): T {
@@ -109,9 +116,10 @@ class KeyboardRuntimeTest {
         await("fixture field focused: $label") { onMain { activity.fields.getValue(label).hasFocus() } }
     }
     private fun textEquals(activity: QaEditorActivity, label: String, expected: String) {
-        await("expected synthetic editor content: $label") {
+        await("expected synthetic editor content: $label (length ${expected.length})") {
             onMain { activity.fields.getValue(label).text.toString() == expected }
         }
+        println("QA checkpoint: $label expected length ${expected.length} matched")
     }
     private fun statusEquals(activity: QaEditorActivity, expected: String) =
         await("fixture status: $expected") { onMain { activity.status.text.toString() == expected } }
@@ -147,7 +155,18 @@ class KeyboardRuntimeTest {
 
             field(editor, "QA plain editor")
             visible("Offline · English")
-            key("h"); key("i"); key("Space"); key("Shift"); key("A"); key("Delete")
+            key("h")
+            textEquals(editor, "QA plain editor", "h")
+            key("i")
+            textEquals(editor, "QA plain editor", "hi")
+            key("Space")
+            textEquals(editor, "QA plain editor", "hi ")
+            key("Shift")
+            visible("Shift on")
+            key("A")
+            textEquals(editor, "QA plain editor", "hi A")
+            visible("Shift")
+            key("Delete")
             textEquals(editor, "QA plain editor", "hi ")
             key("Numbers and symbols"); key("1")
             textEquals(editor, "QA plain editor", "hi 1")
