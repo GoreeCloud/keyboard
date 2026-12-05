@@ -14,3 +14,6 @@ Run 47509615842 passed foundation, artifact transfer, checksum and KVM setup. Th
 
 ## Emulator foreground readiness
 Run 47510598480 installed all three APKs and started the independent fixture, but an active Android system window prevented fixture focus. Its identity is not yet known. The next run wakes and dismisses the keyguard on the disposable emulator only, keeps the fixture screen awake, checks foreground focus before and after IME selection separately, and captures bounded system-window labels and focused window/activity metadata on failure. No unknown system dialog is automatically accepted or hidden. Runtime evidence remains pending.
+
+## IME Compose window ownership
+Hosted runs 47511377988 and 47511425429 exposed a genuine keyboard crash before typing: Compose WindowRecomposer could not locate ViewTreeLifecycleOwner from the IME window content root (android:id/parentPanel). The earlier system-window obstruction was an application-error dialog. The service now installs its lifecycle, ViewModelStore and saved-state owners on the IME window decor before creating the ComposeView, in addition to the existing view-local owners. This is a targeted fix based on the recorded stack trace; only a subsequent real emulator run can establish runtime behavior.

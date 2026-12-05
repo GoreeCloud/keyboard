@@ -42,8 +42,18 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         saved.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
     }
+    // Compose's window recomposer resolves the owner from the IME window's content
+    // root (not necessarily the ComposeView). InputMethodService is not an Activity.
+    private fun installWindowOwners() {
+        val decor = checkNotNull(window?.window?.decorView) { "IME window unavailable" }
+        decor.setViewTreeLifecycleOwner(this)
+        decor.setViewTreeViewModelStoreOwner(this)
+        decor.setViewTreeSavedStateRegistryOwner(this)
+    }
+
     override fun onCreateInputView(): View {
         view?.disposeComposition()
+        installWindowOwners()
         return ComposeView(this).also { root ->
             view = root
             root.setViewTreeLifecycleOwner(this)
