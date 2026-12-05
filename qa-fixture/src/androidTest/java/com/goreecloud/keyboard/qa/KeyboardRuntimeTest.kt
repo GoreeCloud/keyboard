@@ -30,14 +30,12 @@ class KeyboardRuntimeTest {
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
             .bufferedReader().use { it.readText().trim() }
 
-    private fun match(node: AccessibilityNodeInfo?, pkg: String, label: String,
-        actionable: Boolean = false): AccessibilityNodeInfo? {
+    private fun match(node: AccessibilityNodeInfo?, pkg: String, label: String): AccessibilityNodeInfo? {
         if (node == null) return null
         if (node.packageName?.toString() == pkg && node.isVisibleToUser &&
-            (!actionable || (node.isClickable && node.isEnabled)) &&
             (node.text?.toString() == label || node.contentDescription?.toString() == label)) return node
         for (i in 0 until node.childCount) {
-            val found = match(node.getChild(i), pkg, label, actionable)
+            val found = match(node.getChild(i), pkg, label)
             if (found != null) return found
         }
         return null
@@ -62,12 +60,43 @@ class KeyboardRuntimeTest {
             systemLabels(node.getChild(i), labels, depth + 1)
         }
     }
+    // Only static, allowlisted key labels from the product IME are recorded.
+    // Never enumerate editor text, suggestions, or arbitrary descriptions.
+    private val staticLabels = ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" +
+        "@#$%&*-+()!\"':;/?.,⇧⌫").map { it.toString() }.toSet() +
+        setOf("Settings", "Switch", "Hide", "Shift", "Shift on", "Letters", "Numbers and symbols",
+            "ABC", "?123", "English", "Space", "Delete", "Next", "Done", "Enter",
+            "Offline · English", "Private field")
+
+    private fun imeKeyDiagnostics(root: AccessibilityNodeInfo?): List<String> {
+        val result = mutableListOf<String>()
+        var remaining = 160
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 12 || remaining-- <= 0 || result.size >= 64) return
+            if (node.packageName?.toString() == product) {
+                val labels = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                    .filter { it in staticLabels }.distinct()
+                if (labels.isNotEmpty()) {
+                    val bounds = Rect().also { node.getBoundsInScreen(it) }
+                    result.add("$labels visible=${node.isVisibleToUser} enabled=${node.isEnabled} clickable=${node.isClickable} bounds=$bounds")
+                }
+            }
+            for (i in 0 until node.childCount) {
+                if (remaining <= 0 || result.size >= 64) break
+                walk(node.getChild(i), depth + 1)
+            }
+        }
+        walk(root, 0)
+        return result
+    }
+
     private fun diagnostics(): String = runCatching {
         automation.windows.joinToString("; ") { window ->
             val root = window.root
             val labels = mutableListOf<String>()
             systemLabels(root, labels)
-            "type=${window.type} package=${root?.packageName} class=${root?.className} active=${window.isActive} systemLabels=$labels"
+            val keys = if (window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) imeKeyDiagnostics(root) else emptyList()
+            "type=${window.type} package=${root?.packageName} class=${root?.className} active=${window.isActive} systemLabels=$labels staticImeKeys=$keys"
         } + "; focus=" + shell("dumpsys window").lineSequence()
             .filter { it.contains("mCurrentFocus=") || it.contains("mFocusedApp=") }.take(6).joinToString("; ")
     }.getOrDefault("window diagnostics unavailable")
@@ -108,7 +137,8 @@ class KeyboardRuntimeTest {
             val candidate = automation.windows.asSequence()
                 .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
                 .mapNotNull { window ->
-                    val node = match(window.root, product, label, actionable = true) ?: return@mapNotNull null
+                    val node = match(window.root, product, label) ?: return@mapNotNull null
+                    if (!node.isEnabled) return@mapNotNull null
                     val bounds = Rect().also { node.getBoundsInScreen(it) }
                     val area = Rect().also { window.getBoundsInScreen(it) }
                     bounds.takeIf { !it.isEmpty && area.contains(it.centerX(), it.centerY()) }
