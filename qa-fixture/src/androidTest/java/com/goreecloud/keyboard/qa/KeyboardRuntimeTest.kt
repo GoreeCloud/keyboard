@@ -30,12 +30,14 @@ class KeyboardRuntimeTest {
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
             .bufferedReader().use { it.readText().trim() }
 
-    private fun match(node: AccessibilityNodeInfo?, pkg: String, label: String): AccessibilityNodeInfo? {
+    private fun match(node: AccessibilityNodeInfo?, pkg: String, label: String,
+        actionable: Boolean = false): AccessibilityNodeInfo? {
         if (node == null) return null
         if (node.packageName?.toString() == pkg && node.isVisibleToUser &&
+            (!actionable || (node.isClickable && node.isEnabled)) &&
             (node.text?.toString() == label || node.contentDescription?.toString() == label)) return node
         for (i in 0 until node.childCount) {
-            val found = match(node.getChild(i), pkg, label)
+            val found = match(node.getChild(i), pkg, label, actionable)
             if (found != null) return found
         }
         return null
@@ -106,7 +108,7 @@ class KeyboardRuntimeTest {
             val candidate = automation.windows.asSequence()
                 .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
                 .mapNotNull { window ->
-                    val node = match(window.root, product, label) ?: return@mapNotNull null
+                    val node = match(window.root, product, label, actionable = true) ?: return@mapNotNull null
                     val bounds = Rect().also { node.getBoundsInScreen(it) }
                     val area = Rect().also { window.getBoundsInScreen(it) }
                     bounds.takeIf { !it.isEmpty && area.contains(it.centerX(), it.centerY()) }
@@ -191,9 +193,15 @@ class KeyboardRuntimeTest {
             visible("Shift")
             key("Delete")
             textEquals(editor, "QA plain editor", "hi ")
-            key("Numbers and symbols"); key("1")
+            key("Numbers and symbols")
+            visible("Letters")
+            assertNull("Symbol layout must not expose alphabet keys", find(product, "q"))
+            key("1")
             textEquals(editor, "QA plain editor", "hi 1")
             key("Letters")
+            visible("Numbers and symbols")
+            visible("q")
+            assertNull("Alphabet layout must not expose number-row keys", find(product, "1"))
 
             onMain { editor.fields.getValue("QA plain editor").setSelection(0, 2) }
             await("selection applied") { onMain {
