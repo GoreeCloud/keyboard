@@ -1,0 +1,15 @@
+# Local English suggestion engine — candidate
+
+I am establishing a deterministic, bounded and offline suggestion engine before connecting it to the IME. The seed vocabulary is authored for this repository and uses hand-ordered priorities, not empirical word frequencies or third-party corpus material. It is intentionally small and is not a production language pack.
+
+## Behavior
+- At most three candidates; prefix completions first in stable seed order.
+- Explicit correction candidates for unknown tokens of at least three letters, ranked by bounded optimal string alignment distance and seed priority. Adjacent transpositions are handled.
+- Recognized words are not offered typo corrections. All-caps and title-case are preserved; mixed case, non-ASCII, punctuation, digits and oversized tokens are ignored.
+- No suggestions unless explicitly allowed by the caller. No editor reads, context extraction, automatic replacements, persistent learning, clipboard, network, account or telemetry.
+- Inputs are limited to 24 ASCII letters; lexicon validation bounds it at 5,000 entries. Seed ordering is not a claim of language quality.
+
+## Verification and integration gate
+Pure JVM tests cover privacy default, stable ranking, exact words, transpositions, edit operations, casing, malformed input, bounds, no learning and seed integrity. The candidate is intentionally not connected to real keyboard sessions until the foundation runtime is qualified. A later integration must gate private/no-learning/password fields, invalidate on editor/selection changes, never read sensitive surrounding text, and require explicit application of suggestions; actual editing behavior needs emulator/device verification. Do not advertise suggestions, autocorrection, multilingual typing or production-grade prediction as available yet.
+
+The current candidate does not implement next-word prediction, an empirical dictionary, language packs, automatic correction, personalization, gesture typing, or Unicode grapheme editing.
