@@ -16,7 +16,7 @@ This is a development branch candidate. No prediction, gesture typing, themes, A
 
 ## Owner-local updates
 
-Hosted debug certificates are not durable signing identities. Use the [read-only upgrade preflight and signing procedure](docs/DEVELOPMENT_SIGNING.md); no device update is implied.
+Development candidate 0.1.1-dev uses versionCode 2; this is not a release. Hosted debug certificates are not durable signing identities. The local interactive signing helper requires a separately provisioned, recovered owner development key. Use the [read-only upgrade preflight and signing procedure](docs/DEVELOPMENT_SIGNING.md); no device update is implied.
 
 ## License
 
