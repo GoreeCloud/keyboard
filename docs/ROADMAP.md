@@ -9,3 +9,5 @@
 7. Licensing, security, performance, physical-device and VFS gates before release.
 
 Authoritative plan: GoreeCloud/Projects/Keyboard/ in OpenCloud. No dates or release status implied.
+
+2026-12-05: previous debug foundation physically verified for basic typing and bidirectional layout transitions; hosted runtime remains failed. Qualify the separate Caps Lock candidate before progressing to live suggestions. Preserve offline privacy and exact approved icon.

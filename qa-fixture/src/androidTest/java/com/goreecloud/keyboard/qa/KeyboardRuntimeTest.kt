@@ -6,6 +6,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.accessibilityservice.AccessibilityServiceInfo
@@ -65,7 +66,7 @@ class KeyboardRuntimeTest {
     private val staticLabels = ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" +
         "@#$%&*-+()!\"':;/?.,⇧⌫").map { it.toString() }.toSet() +
         setOf("Settings", "Switch", "Hide", "Shift", "Shift on", "Letters", "Numbers and symbols",
-            "ABC", "?123", "English", "Space", "Delete", "Next", "Done", "Enter",
+            "ABC", "?123", "English", "Space", "Delete", "Next", "Done", "Enter", "Caps lock on",
             "Offline · English", "Private field")
 
     private fun imeKeyDiagnostics(root: AccessibilityNodeInfo?): List<String> {
@@ -109,7 +110,7 @@ class KeyboardRuntimeTest {
         }
         fail("Synthetic QA timeout: $label; last touch: $lastTouch; windows: ${diagnostics()}")
     }
-    private fun tap(bounds: Rect, label: String) {
+    private fun tap(bounds: Rect, label: String, holdMillis: Long = 35) {
         assertFalse("Empty target bounds: $label", bounds.isEmpty)
         val now = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
@@ -117,7 +118,7 @@ class KeyboardRuntimeTest {
         lastTouch = "$label bounds=$bounds"
         try {
             assertTrue("Touch down rejected: $label", automation.injectInputEvent(down, true))
-            SystemClock.sleep(35)
+            SystemClock.sleep(holdMillis)
             val up = MotionEvent.obtain(now, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP,
                 bounds.exactCenterX(), bounds.exactCenterY(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
             try {
@@ -126,7 +127,7 @@ class KeyboardRuntimeTest {
         } finally { down.recycle() }
         SystemClock.sleep(180)
     }
-    private fun key(label: String) {
+    private fun key(label: String, holdMillis: Long = 35) {
         val editor = requireNotNull(activeFixture)
         await("fixture focused before key: $label") { onMain { editor.hasWindowFocus() } }
         // Resolve the target and its actual IME window from the same snapshot.
@@ -149,7 +150,7 @@ class KeyboardRuntimeTest {
             stable
         }
         assertTrue("Fixture lost focus before touch $label; ${diagnostics()}", onMain { editor.hasWindowFocus() })
-        tap(requireNotNull(target), label)
+        tap(requireNotNull(target), label, holdMillis)
         // Do not re-open the editor or retry a touch: that would hide a navigation regression.
         await("fixture focused after key: $label") { onMain { editor.hasWindowFocus() } }
     }
@@ -221,6 +222,19 @@ class KeyboardRuntimeTest {
             key("A")
             textEquals(editor, "QA plain editor", "hi A")
             visible("Shift")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi ")
+            key("Shift", ViewConfiguration.getLongPressTimeout().toLong() + 150)
+            visible("Caps lock on")
+            key("A")
+            textEquals(editor, "QA plain editor", "hi A")
+            key("B")
+            textEquals(editor, "QA plain editor", "hi AB")
+            visible("Caps lock on")
+            key("Caps lock on")
+            visible("Shift")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi A")
             key("Delete")
             textEquals(editor, "QA plain editor", "hi ")
             key("Numbers and symbols")
