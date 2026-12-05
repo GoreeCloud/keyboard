@@ -19,6 +19,8 @@ class QaEditorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTurnScreenOn(true)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val density = resources.displayMetrics.density
         fun dp(n: Int) = (density * n).toInt()
         val root = LinearLayout(this).apply {
