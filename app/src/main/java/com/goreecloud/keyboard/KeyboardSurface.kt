@@ -3,6 +3,8 @@ package com.goreecloud.keyboard
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -24,8 +26,8 @@ import androidx.compose.ui.unit.sp
     session: Session, onText: (String) -> Unit, onDelete: () -> Unit, onAction: () -> Unit,
     onSettings: () -> Unit, onSwitch: () -> Unit, onHide: () -> Unit
 ) {
-    var shifted by remember(session.generation) { mutableStateOf(false) }
-    var symbols by remember(session.generation) { mutableStateOf(false) }
+    var mode by remember(session.generation) { mutableStateOf(KeyboardMode()) }
+    val symbols = mode.symbols
     val policy = session.policy
     val compact = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val height = if (compact) 36.dp else 48.dp
@@ -75,15 +77,16 @@ import androidx.compose.ui.unit.sp
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     if (i == 1 && !symbols) Spacer(Modifier.weight(.5f))
                     if (i == 2 && symbols) Spacer(Modifier.weight(1.4f))
-                    if (i == 2 && !symbols) Key("⇧", Modifier.weight(1.4f), height,
-                        if (shifted) "Shift on" else "Shift", true, shifted) {
-                        shifted = !shifted
-                    }
+                    if (i == 2 && !symbols) Key(
+                        if (mode.letterCase == LetterCase.CAPS_LOCK) "⇪" else "⇧",
+                        Modifier.weight(1.4f), height, mode.shiftLabel, true, mode.uppercase,
+                        onLongClick = { mode = mode.toggleCapsLock() }
+                    ) { mode = mode.toggleShift() }
                     row.forEach { c ->
-                        val value = if (shifted && !symbols) c.uppercaseChar().toString() else c.toString()
+                        val value = mode.character(c)
                         Key(value, Modifier.weight(1f), height) {
                             onText(value)
-                            if (shifted) shifted = false
+                            mode = mode.afterCharacter()
                         }
                     }
                     if (i == 2) Key("⌫", Modifier.weight(1.4f), height, "Delete", true, onClick = onDelete)
@@ -93,7 +96,7 @@ import androidx.compose.ui.unit.sp
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Key(if (symbols) "ABC" else "?123", Modifier.weight(1.45f), height,
-                    if (symbols) "Letters" else "Numbers and symbols", true) { symbols = !symbols; shifted = false }
+                    if (symbols) "Letters" else "Numbers and symbols", true) { mode = mode.toggleSymbols() }
                 Key(",", Modifier.weight(.85f), height) { onText(",") }
                 Key("English", Modifier.weight(4f), height, "Space") { onText(" ") }
                 Key(".", Modifier.weight(.85f), height) { onText(".") }
@@ -112,14 +115,18 @@ import androidx.compose.ui.unit.sp
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable private fun Key(label: String, modifier: Modifier, height: androidx.compose.ui.unit.Dp,
     description: String? = null, special: Boolean = false, emphasized: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val background = if (emphasized) colors.primary else if (special) colors.primaryContainer else colors.surface
     val foreground = if (emphasized) colors.onPrimary else if (special) colors.onPrimaryContainer else colors.onSurface
     Box(modifier.height(height).clip(RoundedCornerShape(12.dp)).background(background)
-        .clickable(role = Role.Button, onClick = onClick)
+        .then(if (onLongClick == null) Modifier.clickable(role = Role.Button, onClick = onClick)
+            else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Toggle caps lock",
+                onLongClick = onLongClick, onClick = onClick))
         .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
         contentAlignment = Alignment.Center) {
         Text(label, color = foreground, fontSize = if (label.length > 2) 12.sp else 20.sp,
