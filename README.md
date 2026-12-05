@@ -14,6 +14,10 @@ Build with JDK 17, Android SDK 36 and the checked-in Gradle wrapper:
 
 This is a development branch candidate. No prediction, gesture typing, themes, AI, handwriting, sync, CLI or ecosystem connector is represented as implemented. See [roadmap](docs/ROADMAP.md), [features](docs/FEATURES.md) and [objectives](docs/OBJECTIVES.md).
 
+## Owner-local updates
+
+Hosted debug certificates are not durable signing identities. Use the [read-only upgrade preflight and signing procedure](docs/DEVELOPMENT_SIGNING.md); no device update is implied.
+
 ## License
 
 GoreeCloud-owned material is licensed under [MIT](LICENSE). Third-party materials retain their licenses and notices; see [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
