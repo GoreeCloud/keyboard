@@ -8,19 +8,46 @@ product_apk="${1:-app/build/outputs/apk/debug/app-debug.apk}"
 fixture_apk="${2:-qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk}"
 test_apk="${3:-qa-fixture/build/outputs/apk/androidTest/debug/qa-fixture-debug-androidTest.apk}"
 [[ -f "$product_apk" && -f "$fixture_apk" && -f "$test_apk" ]] || { echo 'Missing QA APKs'; exit 1; }
-# CI-only emulator readiness: boot completed is not the same as an unlocked foreground.
-adb -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_WAKEUP
-adb -s "$ANDROID_SERIAL" shell wm dismiss-keyguard
-adb -s "$ANDROID_SERIAL" shell svc power stayon true
-for setting in 'global device_provisioned' 'secure user_setup_complete'; do
-    read -r namespace key <<< "$setting"
-    value="$(adb -s "$ANDROID_SERIAL" shell settings get "$namespace" "$key" | tr -d '\r')"
-    echo "Emulator readiness: $key=$value"
-done
-adb -s "$ANDROID_SERIAL" shell dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=|mShowingLockscreen=' | head -12 || true
+# Boot-complete alone is not evidence that the foreground is usable.
+# Read-only checks are bounded; do not dismiss ANRs or retry failed input.
+shell() { timeout 10s adb -s "$ANDROID_SERIAL" shell "$@"; }
+readiness() {
+    local boot provisioned setup focus
+    boot="$(shell getprop sys.boot_completed | tr -d '\r')" || return 1
+    provisioned="$(shell settings get global device_provisioned | tr -d '\r')" || return 1
+    setup="$(shell settings get secure user_setup_complete | tr -d '\r')" || return 1
+    focus="$(shell dumpsys window | grep 'mCurrentFocus=' | head -1)" || return 1
+    [[ "$boot" == 1 && "$provisioned" == 1 && "$setup" == 1 ]] || return 1
+    [[ "$focus" == *com.android.launcher3/* ]] || return 1
+    [[ "$focus" != *'Not Responding'* && "$focus" != *'Application Error'* ]] || return 1
+}
+wait_foreground() {
+    local stable=0 attempt
+    for ((attempt=1; attempt<=30; attempt++)); do
+        if readiness; then
+            stable=$((stable + 1))
+            if (( stable >= 3 )); then
+                echo 'Emulator readiness: three consecutive provisioned launcher focus samples'
+                return 0
+            fi
+        else
+            stable=0
+        fi
+        sleep 2
+    done
+    echo 'ENVIRONMENT FAILURE: disposable emulator did not establish stable launcher focus' >&2
+    shell dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=' | head -12 || true
+    return 1
+}
+shell input keyevent KEYCODE_WAKEUP
+shell wm dismiss-keyguard
+shell svc power stayon true
+wait_foreground
 adb -s "$ANDROID_SERIAL" install -t "$product_apk"
 adb -s "$ANDROID_SERIAL" install -t "$fixture_apk"
 adb -s "$ANDROID_SERIAL" install -t "$test_apk"
+# Installation can cause resource pressure; verify foreground again before instrumentation.
+wait_foreground
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
 set +e
