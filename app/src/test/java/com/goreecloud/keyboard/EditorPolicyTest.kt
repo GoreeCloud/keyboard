@@ -1,0 +1,43 @@
+package com.goreecloud.keyboard
+
+import android.text.InputType as T
+import android.view.inputmethod.EditorInfo as E
+import org.junit.Assert.*
+import org.junit.Test
+
+class EditorPolicyTest {
+    @Test fun textPasswordVariantsArePrivate() {
+        listOf(T.TYPE_TEXT_VARIATION_PASSWORD, T.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            T.TYPE_TEXT_VARIATION_WEB_PASSWORD).forEach {
+            val p = EditorPolicy.from(T.TYPE_CLASS_TEXT or it, 0)
+            assertTrue(p.privateField); assertEquals(Layout.TEXT, p.layout)
+        }
+    }
+    @Test fun numericPasswordIsPrivate() {
+        val p = EditorPolicy.from(T.TYPE_CLASS_NUMBER or T.TYPE_NUMBER_VARIATION_PASSWORD, 0)
+        assertTrue(p.privateField); assertEquals(Layout.NUMBER, p.layout)
+    }
+    @Test fun noLearningFlagIsPrivate() {
+        assertTrue(EditorPolicy.from(T.TYPE_CLASS_TEXT, E.IME_FLAG_NO_PERSONALIZED_LEARNING).privateField)
+        assertFalse(EditorPolicy.from(T.TYPE_CLASS_TEXT, 0).privateField)
+    }
+    @Test fun unknownEditorFailsClosed() {
+        val p = EditorPolicy.from(T.TYPE_NULL, 0)
+        assertTrue(p.privateField); assertEquals(Layout.UNSUPPORTED, p.layout)
+    }
+    @Test fun phoneDateAndNumberLayouts() {
+        assertEquals(Layout.PHONE, EditorPolicy.from(T.TYPE_CLASS_PHONE, 0).layout)
+        assertEquals(Layout.DATE, EditorPolicy.from(T.TYPE_CLASS_DATETIME, 0).layout)
+        val p = EditorPolicy.from(T.TYPE_CLASS_NUMBER or T.TYPE_NUMBER_FLAG_DECIMAL or T.TYPE_NUMBER_FLAG_SIGNED, 0)
+        assertTrue(p.decimal); assertTrue(p.signed)
+        assertFalse(EditorPolicy.from(T.TYPE_CLASS_NUMBER, 0).decimal)
+    }
+    @Test fun standardAndCustomActions() {
+        assertEquals(E.IME_ACTION_SEARCH, EditorPolicy.from(T.TYPE_CLASS_TEXT, E.IME_ACTION_SEARCH).action)
+        assertEquals("Search", EditorPolicy.from(T.TYPE_CLASS_TEXT, E.IME_ACTION_SEARCH).actionLabel)
+        assertEquals(42, EditorPolicy.from(T.TYPE_CLASS_TEXT, 0, 42, true).action)
+        assertEquals("Action", EditorPolicy.from(T.TYPE_CLASS_TEXT, 0, 42, true).actionLabel)
+        assertNull(EditorPolicy.from(T.TYPE_CLASS_TEXT, E.IME_ACTION_SEARCH or E.IME_FLAG_NO_ENTER_ACTION).action)
+        assertNull(EditorPolicy.from(T.TYPE_CLASS_TEXT, E.IME_ACTION_NONE).action)
+    }
+}
