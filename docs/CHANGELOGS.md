@@ -4,3 +4,5 @@
 - Prior 370da8b debug artifact: approved icon, offline manifest, physical basic typing and symbol transition passed; hosted runtime failed.
 - New candidate: session-scoped one-shot shift and long-press Caps Lock, seven unit tests and extended real-touch assertions. Qualification pending.
 - Added read-only owner update preflight and 15 regression cases; signing-key provisioning and migration remain blocked.
+- Reserve development version 0.1.1-dev (versionCode 2); add owner-interactive signing helper, non-signature payload verification, and nine unit cases. Runtime and owner key qualification remain pending.
+- Add explicit accessible Caps Lock switch in text toolbar, preserve long-press and extend real-touch assertions. Both paths remain runtime candidates.

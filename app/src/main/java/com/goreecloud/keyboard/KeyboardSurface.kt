@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +46,9 @@ import androidx.compose.ui.unit.sp
             Text(if (policy.privateField) "Private field" else "Offline · English",
                 Modifier.weight(1f).padding(horizontal = 4.dp), color = colors.onSurfaceVariant,
                 fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (session.active && policy.layout == Layout.TEXT && !symbols) {
+                CapsControl(mode.letterCase == LetterCase.CAPS_LOCK) { mode = mode.toggleCapsLock() }
+            }
             Tool("Switch", onSwitch, session.active)
             Tool("Hide", onHide, session.active)
         }
@@ -103,6 +107,21 @@ import androidx.compose.ui.unit.sp
                 Key(policy.actionLabel, Modifier.weight(1.6f), height, special = true, emphasized = true, onClick = onAction)
             }
         }
+    }
+}
+
+// Explicit switch provides the same state transition without requiring a timed gesture.
+@Composable private fun CapsControl(locked: Boolean, onToggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .background(if (locked) colors.primaryContainer else colors.surface)
+        .toggleable(value = locked, role = Role.Switch, onValueChange = { onToggle() })
+        .semantics { contentDescription = "Caps lock control" }
+        .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        Text(if (locked) "CAPS" else "Caps",
+            color = if (locked) colors.onPrimaryContainer else colors.onSurface,
+            fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
