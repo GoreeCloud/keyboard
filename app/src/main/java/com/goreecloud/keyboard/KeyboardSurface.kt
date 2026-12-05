@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -121,10 +120,9 @@ import androidx.compose.ui.unit.sp
     val foreground = if (emphasized) colors.onPrimary else if (special) colors.onPrimaryContainer else colors.onSurface
     Box(modifier.height(height).clip(RoundedCornerShape(12.dp)).background(background)
         .clickable(role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = description ?: label },
+        .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
         contentAlignment = Alignment.Center) {
-        Text(label, Modifier.clearAndSetSemantics {}, color = foreground,
-            fontSize = if (label.length > 2) 12.sp else 20.sp,
+        Text(label, color = foreground, fontSize = if (label.length > 2) 12.sp else 20.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
     }
 }
