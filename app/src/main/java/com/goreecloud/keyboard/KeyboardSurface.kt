@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -68,12 +69,16 @@ import androidx.compose.ui.unit.sp
             }
         } else {
             val rows = if (symbols) listOf("1234567890", "@#$%&*-+()", "!\"':;/?") else listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+            // Mode changes replace the character-key semantics rather than reusing
+            // alphabetic node identities for unrelated symbols.
+            key(symbols) {
             rows.forEachIndexed { i, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     if (i == 1 && !symbols) Spacer(Modifier.weight(.5f))
-                    if (i == 2) Key(if (symbols) "ABC" else "⇧", Modifier.weight(1.4f), height,
-                        if (symbols) "Letters" else if (shifted) "Shift on" else "Shift", true, shifted && !symbols) {
-                        if (symbols) symbols = false else shifted = !shifted
+                    if (i == 2 && symbols) Spacer(Modifier.weight(1.4f))
+                    if (i == 2 && !symbols) Key("⇧", Modifier.weight(1.4f), height,
+                        if (shifted) "Shift on" else "Shift", true, shifted) {
+                        shifted = !shifted
                     }
                     row.forEach { c ->
                         val value = if (shifted && !symbols) c.uppercaseChar().toString() else c.toString()
@@ -85,6 +90,7 @@ import androidx.compose.ui.unit.sp
                     if (i == 2) Key("⌫", Modifier.weight(1.4f), height, "Delete", true, onClick = onDelete)
                     if (i == 1 && !symbols) Spacer(Modifier.weight(.5f))
                 }
+            }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Key(if (symbols) "ABC" else "?123", Modifier.weight(1.45f), height,
@@ -115,9 +121,10 @@ import androidx.compose.ui.unit.sp
     val foreground = if (emphasized) colors.onPrimary else if (special) colors.onPrimaryContainer else colors.onSurface
     Box(modifier.height(height).clip(RoundedCornerShape(12.dp)).background(background)
         .clickable(role = Role.Button, onClick = onClick)
-        .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
+        .semantics { contentDescription = description ?: label },
         contentAlignment = Alignment.Center) {
-        Text(label, color = foreground, fontSize = if (label.length > 2) 12.sp else 20.sp,
+        Text(label, Modifier.clearAndSetSemantics {}, color = foreground,
+            fontSize = if (label.length > 2) 12.sp else 20.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
     }
 }
