@@ -82,5 +82,5 @@ jobs:
           ram-size: 4096M
           cores: 2
           disable-linux-hw-accel: false
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           script: bash scripts/run-emulator-qa.sh qa-apks/app-debug.apk qa-apks/qa-fixture-debug.apk qa-apks/qa-fixture-debug-androidTest.apk
