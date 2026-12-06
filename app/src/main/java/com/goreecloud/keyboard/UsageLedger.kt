@@ -40,7 +40,7 @@ internal class UsageLedger(private val storage: UsageStorage) {
     }
 
     private fun save(state: UsageSnapshot): UsageSnapshot {
-        val values = if (state.enabled) mapOf(
+        val values = if (state.enabled) mapOf<String, Any>(
             "schema" to 1, "layout_switches" to state.layoutSwitches,
             "caps_lock_changes" to state.capsLockChanges,
         ) else emptyMap()
