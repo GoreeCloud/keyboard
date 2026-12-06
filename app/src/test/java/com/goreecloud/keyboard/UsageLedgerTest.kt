@@ -52,7 +52,7 @@ class UsageLedgerTest {
     }
     @Test fun unexpectedOrMalformedStateFailsClosedUntilCleared() {
         val store = Memory()
-        store.values = mapOf("schema" to 1, "layout_switches" to -1L, "caps_lock_changes" to 0L)
+        store.values = mapOf<String, Any?>("schema" to 1, "layout_switches" to -1L, "caps_lock_changes" to 0L)
         val ledger = UsageLedger(store)
         assertTrue(ledger.snapshot().storageError)
         ledger.record(UsageFeature.LAYOUT_SWITCH, true)
@@ -75,7 +75,7 @@ class UsageLedgerTest {
     }
     @Test fun countSaturatesWithoutOverflowOrExtraWrite() {
         val store = Memory()
-        store.values = mapOf("schema" to 1, "layout_switches" to Long.MAX_VALUE, "caps_lock_changes" to 0L)
+        store.values = mapOf<String, Any?>("schema" to 1, "layout_switches" to Long.MAX_VALUE, "caps_lock_changes" to 0L)
         val ledger = UsageLedger(store)
         ledger.record(UsageFeature.LAYOUT_SWITCH, true)
         assertEquals(Long.MAX_VALUE, ledger.snapshot().layoutSwitches)
@@ -83,9 +83,9 @@ class UsageLedgerTest {
     }
     @Test fun unknownKeysAndSchemaAreNotAccepted() {
         for (values in listOf(
-            mapOf("schema" to 2, "layout_switches" to 0L, "caps_lock_changes" to 0L),
-            mapOf("schema" to 1, "layout_switches" to 0L, "caps_lock_changes" to 0L, "extra" to "unexpected"),
-            mapOf("schema" to 1, "layout_switches" to "1", "caps_lock_changes" to 0L)
+            mapOf<String, Any?>("schema" to 2, "layout_switches" to 0L, "caps_lock_changes" to 0L),
+            mapOf<String, Any?>("schema" to 1, "layout_switches" to 0L, "caps_lock_changes" to 0L, "extra" to "unexpected"),
+            mapOf<String, Any?>("schema" to 1, "layout_switches" to "1", "caps_lock_changes" to 0L)
         )) {
             val store = Memory(); store.values = values
             assertTrue(UsageLedger(store).snapshot().storageError)
