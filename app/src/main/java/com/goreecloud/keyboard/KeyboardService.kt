@@ -2,7 +2,6 @@ package com.goreecloud.keyboard
 
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
-import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -83,8 +82,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         val type = info?.inputType ?: 0
         val policy = EditorPolicy.from(type, info?.imeOptions ?: 0,
             info?.actionId ?: 0, !info?.actionLabel.isNullOrEmpty())
-        val analyticsAllowed = info != null && policy.layout == Layout.TEXT && !policy.privateField &&
-            (type and InputType.TYPE_MASK_VARIATION) == InputType.TYPE_TEXT_VARIATION_NORMAL
+        val analyticsAllowed = info != null && policy.allowsUsageAnalytics(type)
         session.value = Session(sequence, policy, info != null, analyticsAllowed)
     }
     private fun end() {
