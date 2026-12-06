@@ -39,6 +39,7 @@ internal object KeyboardAnalytics {
     snapshot: UsageSnapshot,
     onEnabled: (Boolean) -> Unit,
     onClear: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     Text("Analytics", style = MaterialTheme.typography.titleLarge)
     Text("Optional, on-device feature counts. Off by default. No text, app names, advertising, tracking or network transfer. Turning off analytics clears all counts.")
@@ -56,6 +57,7 @@ internal object KeyboardAnalytics {
         Text("Since enabling or clearing counts", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Layout switches: ${snapshot.layoutSwitches}")
         Text("Held-Shift Caps Lock toggles: ${snapshot.capsLockChanges}")
+        TextButton(onClick = onRefresh) { Text("Refresh counts") }
     } else {
         Text("Analytics off. No feature usage is recorded.")
     }
