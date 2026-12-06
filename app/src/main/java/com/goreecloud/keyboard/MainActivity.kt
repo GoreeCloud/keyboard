@@ -66,7 +66,8 @@ class MainActivity : ComponentActivity() {
                         HorizontalDivider()
                         AnalyticsPanel(analytics.value,
                             onEnabled = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
-                            onClear = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).clear() })
+                            onClear = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).clear() },
+                            onRefresh = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).snapshot() })
                         HorizontalDivider()
                         Text("About", style = MaterialTheme.typography.titleLarge)
                         Text("0.1.0-dev · MIT\nEnglish (US) · Basic typing\nAdvanced features are not yet implemented.")
