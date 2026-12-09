@@ -56,7 +56,11 @@ rc=${PIPESTATUS[0]}
 set -e
 if (( rc != 0 )) || ! grep -Fq 'OK (1 test)' "$out" || grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|Process crashed' "$out"; then
     echo 'Runtime test failed; bounded synthetic mode trace from debug APK:' >&2
-    adb -s "$ANDROID_SERIAL" logcat -d -s GCKeyboardModeQA:D '*:S' -t 200 | tail -65 || true
+    # Accept only the exact closed-vocabulary trace format. Logcat output is
+    # untrusted; never forward arbitrary messages or multiline payloads.
+    timeout 10s adb -s "$ANDROID_SERIAL" logcat -d -v raw -s GCKeyboardModeQA:D '*:S' -t 200 2>/dev/null |
+        LC_ALL=C grep -Ex 'event=(BEGIN|END|SHIFT_REQUEST|CAPS_REQUEST|SYMBOLS_REQUEST|APPLIED|REJECT) generation=[0-9]{1,19} symbols=(true|false) case=(LOWER|SHIFT|CAPS_LOCK)' |
+        tail -64 || true
     echo 'Crash buffer from disposable synthetic emulator:' >&2
     adb -s "$ANDROID_SERIAL" logcat -d -b crash -t 100 || true
     adb -s "$ANDROID_SERIAL" shell dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=|mShowingLockscreen=' | head -12 || true

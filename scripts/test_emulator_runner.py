@@ -36,18 +36,25 @@ case "$*" in
         echo Success ;;
     'shell am instrument '*)
         case "$MOCK_CASE" in
-            failed_test) echo 'FAILURES!!!' ;;
+            failed_test|trace_failure|trace_unavailable|trace_overflow) echo 'FAILURES!!!' ;;
             false_success) printf 'OK (1 test)\nProcess crashed\n' ;;
             bad_exit) echo 'OK (1 test)'; exit 1 ;;
             *) echo 'OK (1 test)' ;;
         esac ;;
+    "logcat -d -v raw -s GCKeyboardModeQA:D *:S -t 200")
+        if [[ "$MOCK_CASE" == trace_unavailable ]]; then echo "untrusted synthetic stderr" >&2; exit 1; fi
+        if [[ "$MOCK_CASE" == trace_overflow ]]; then
+            for i in {1..80}; do echo "event=APPLIED generation=$i symbols=false case=LOWER"; done
+        else
+            printf '%s\n' 'event=CAPS_REQUEST generation=7 symbols=false case=LOWER' 'event=APPLIED generation=7 symbols=false case=CAPS_LOCK' 'unrelated synthetic message' 'event=APPLIED generation=7 symbols=false case=CAPS_LOCK extra=synthetic' 'event=UNKNOWN generation=7 symbols=false case=LOWER'
+        fi ;;
     'shell input keyevent KEYCODE_WAKEUP'|'shell wm dismiss-keyguard'|'shell svc power stayon true'|'logcat -d -b crash -t 100'|'shell dumpsys activity activities') : ;;
     *) echo "Unexpected fake ADB command" >&2; exit 99 ;;
 esac
 """
 
 class EmulatorRunnerTests(unittest.TestCase):
-    def exercise(self, case, expected, installs, instrumentation, serial="emulator-5554", missing=False):
+    def exercise(self, case, expected, installs, instrumentation, serial="emulator-5554", missing=False, output=False):
         with tempfile.TemporaryDirectory(prefix="keyboard-qa-test-") as directory:
             root = Path(directory)
             for name, body in (("adb", FAKE_ADB), ("sleep", "#!/bin/sh\nexit 0\n")):
@@ -82,10 +89,11 @@ class EmulatorRunnerTests(unittest.TestCase):
             self.assertEqual(instrumentation, sum(" shell am instrument " in c for c in commands))
             if serial != "emulator-5554":
                 self.assertEqual([], commands)
-            return commands
+            return (commands, result.stdout + result.stderr) if output else commands
 
     def test_healthy(self):
-        self.exercise("healthy", 0, 3, 1)
+        commands = self.exercise("healthy", 0, 3, 1)
+        self.assertFalse(any(" logcat " in c for c in commands))
 
     def test_preinstall_anr(self):
         self.exercise("anr", 1, 0, 0)
@@ -119,6 +127,29 @@ class EmulatorRunnerTests(unittest.TestCase):
 
     def test_success_marker_with_nonzero_exit_fails(self):
         self.exercise("bad_exit", 1, 3, 1)
+
+    def test_mode_trace_is_strictly_filtered_on_failure(self):
+        commands, output = self.exercise("trace_failure", 1, 3, 1, output=True)
+        self.assertEqual(1, sum("logcat -d -v raw -s GCKeyboardModeQA:D" in c for c in commands))
+        self.assertIn("event=CAPS_REQUEST generation=7 symbols=false case=LOWER", output)
+        self.assertIn("event=APPLIED generation=7 symbols=false case=CAPS_LOCK", output)
+        self.assertNotIn("unrelated synthetic message", output)
+        self.assertNotIn("extra=synthetic", output)
+        self.assertNotIn("event=UNKNOWN", output)
+
+    def test_missing_mode_trace_does_not_mask_test_failure(self):
+        commands, output = self.exercise("trace_unavailable", 1, 3, 1, output=True)
+        self.assertTrue(any("GCKeyboardModeQA:D" in c for c in commands))
+        self.assertIn("Runtime test failed", output)
+        self.assertNotIn("untrusted synthetic stderr", output)
+
+    def test_mode_trace_output_is_bounded(self):
+        _, output = self.exercise("trace_overflow", 1, 3, 1, output=True)
+        events = [line for line in output.splitlines() if line.startswith("event=")]
+        self.assertEqual(64, len(events))
+        self.assertTrue(events[0].startswith("event=APPLIED generation=17 "))
+        self.assertTrue(events[-1].startswith("event=APPLIED generation=80 "))
+
 
 if __name__ == "__main__":
     unittest.main()
