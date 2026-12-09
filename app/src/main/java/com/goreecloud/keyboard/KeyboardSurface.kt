@@ -29,6 +29,11 @@ import androidx.compose.ui.unit.sp
     onUsage: (UsageFeature) -> Unit
 ) {
     var mode by remember(session.generation) { mutableStateOf(KeyboardMode()) }
+    fun applyMode(action: ExplicitModeAction) {
+        val transition = mode.transition(action)
+        mode = transition.mode
+        transition.usage?.let(onUsage)
+    }
     val symbols = mode.symbols
     val policy = session.policy
     val compact = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -48,7 +53,7 @@ import androidx.compose.ui.unit.sp
                 Modifier.weight(1f).padding(horizontal = 4.dp), color = colors.onSurfaceVariant,
                 fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (session.active && policy.layout == Layout.TEXT && !symbols) {
-                CapsControl(mode.letterCase == LetterCase.CAPS_LOCK) { mode = mode.toggleCapsLock() }
+                CapsControl(mode.letterCase == LetterCase.CAPS_LOCK) { applyMode(ExplicitModeAction.CAPS_LOCK) }
             }
             Tool("Switch", onSwitch, session.active)
             Tool("Hide", onHide, session.active)
@@ -85,7 +90,7 @@ import androidx.compose.ui.unit.sp
                     if (i == 2 && !symbols) Key(
                         if (mode.letterCase == LetterCase.CAPS_LOCK) "⇪" else "⇧",
                         Modifier.weight(1.4f), height, mode.shiftLabel, true, mode.uppercase,
-                        onLongClick = { mode = mode.toggleCapsLock(); onUsage(UsageFeature.CAPS_LOCK_CHANGE) }
+                        onLongClick = { applyMode(ExplicitModeAction.CAPS_LOCK) }
                     ) { mode = mode.toggleShift() }
                     row.forEach { c ->
                         val value = mode.character(c)
@@ -101,7 +106,7 @@ import androidx.compose.ui.unit.sp
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Key(if (symbols) "ABC" else "?123", Modifier.weight(1.45f), height,
-                    if (symbols) "Letters" else "Numbers and symbols", true) { mode = mode.toggleSymbols(); onUsage(UsageFeature.LAYOUT_SWITCH) }
+                    if (symbols) "Letters" else "Numbers and symbols", true) { applyMode(ExplicitModeAction.SYMBOLS) }
                 Key(",", Modifier.weight(.85f), height) { onText(",") }
                 Key("English", Modifier.weight(4f), height, "Space") { onText(" ") }
                 Key(".", Modifier.weight(.85f), height) { onText(".") }

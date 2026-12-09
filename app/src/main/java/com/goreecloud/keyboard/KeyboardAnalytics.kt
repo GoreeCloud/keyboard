@@ -56,7 +56,7 @@ internal object KeyboardAnalytics {
     } else if (snapshot.enabled) {
         Text("Since enabling or clearing counts", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Layout switches: ${snapshot.layoutSwitches}")
-        Text("Held-Shift Caps Lock toggles: ${snapshot.capsLockChanges}")
+        Text("Explicit Caps Lock toggles: ${snapshot.capsLockChanges}")
         TextButton(onClick = onRefresh) { Text("Refresh counts") }
     } else {
         Text("Analytics off. No feature usage is recorded.")

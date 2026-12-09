@@ -28,3 +28,18 @@ internal data class KeyboardMode(
     fun afterCharacter(): KeyboardMode =
         if (!symbols && letterCase == LetterCase.SHIFT) copy(letterCase = LetterCase.LOWER) else this
 }
+
+/** Only explicit mode actions count; automatic case resets and ordinary typing never do. */
+internal enum class ExplicitModeAction { SYMBOLS, CAPS_LOCK }
+internal data class ModeTransition(val mode: KeyboardMode, val usage: UsageFeature?)
+internal fun KeyboardMode.transition(action: ExplicitModeAction): ModeTransition {
+    val next = when (action) {
+        ExplicitModeAction.SYMBOLS -> toggleSymbols()
+        ExplicitModeAction.CAPS_LOCK -> toggleCapsLock()
+    }
+    val feature = if (next == this) null else when (action) {
+        ExplicitModeAction.SYMBOLS -> UsageFeature.LAYOUT_SWITCH
+        ExplicitModeAction.CAPS_LOCK -> UsageFeature.CAPS_LOCK_CHANGE
+    }
+    return ModeTransition(next, feature)
+}

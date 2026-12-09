@@ -50,4 +50,45 @@ class KeyboardModeTest {
         assertTrue(previous.uppercase)
         assertFalse(KeyboardMode().uppercase)
     }
+
+    @Test fun explicitCapsLockTransitionsCountOnceInBothDirections() {
+        val lock = KeyboardMode().transition(ExplicitModeAction.CAPS_LOCK)
+        assertEquals(LetterCase.CAPS_LOCK, lock.mode.letterCase)
+        assertEquals(UsageFeature.CAPS_LOCK_CHANGE, lock.usage)
+        val unlock = lock.mode.transition(ExplicitModeAction.CAPS_LOCK)
+        assertEquals(KeyboardMode(), unlock.mode)
+        assertEquals(UsageFeature.CAPS_LOCK_CHANGE, unlock.usage)
+    }
+    @Test fun symbolTransitionsNeverAlsoCountAutomaticCapsReset() {
+        val locked = KeyboardMode().toggleCapsLock()
+        val symbols = locked.transition(ExplicitModeAction.SYMBOLS)
+        assertTrue(symbols.mode.symbols)
+        assertEquals(LetterCase.LOWER, symbols.mode.letterCase)
+        assertEquals(UsageFeature.LAYOUT_SWITCH, symbols.usage)
+        val back = symbols.mode.transition(ExplicitModeAction.SYMBOLS)
+        assertEquals(KeyboardMode(), back.mode)
+        assertEquals(UsageFeature.LAYOUT_SWITCH, back.usage)
+    }
+    @Test fun capsActionInSymbolModeDoesNotCount() {
+        val symbols = KeyboardMode(symbols = true)
+        assertEquals(ModeTransition(symbols, null), symbols.transition(ExplicitModeAction.CAPS_LOCK))
+    }
+    @Test fun deniedEditorAndDisabledConsentStillDoNotRecordModeEvents() {
+        val events = mutableMapOf<String, Any?>()
+        val storage = object : UsageStorage {
+            override fun read(): Map<String, Any?> = events.toMap()
+            override fun replace(values: Map<String, Any>): Boolean {
+                events.clear(); events.putAll(values); return true
+            }
+        }
+        val ledger = UsageLedger(storage)
+        val usage = requireNotNull(KeyboardMode().transition(ExplicitModeAction.CAPS_LOCK).usage)
+        ledger.record(usage, permitted = true)
+        assertTrue(events.isEmpty())
+        ledger.setEnabled(true)
+        ledger.record(usage, permitted = false)
+        assertEquals(0L, ledger.snapshot().capsLockChanges)
+        ledger.record(usage, permitted = true)
+        assertEquals(1L, ledger.snapshot().capsLockChanges)
+    }
 }
