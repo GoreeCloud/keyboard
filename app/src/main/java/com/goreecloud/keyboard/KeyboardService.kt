@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -69,6 +70,10 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
                         onHide = { if (valid(s.generation)) requestHideSelf(0) },
                         onCharacter = { c, expected -> insertCharacter(s.generation, expected, c) },
                         onMode = { expected, action -> changeMode(s.generation, expected, action) })
+                    SideEffect {
+                        ModeDiagnostics.event(diagnosticAllowed && session.value == s,
+                            ModeTrace.RENDER, s.generation, s.mode)
+                    }
                 }
             }
         }
@@ -141,7 +146,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         }
         session.value = change.session
         ModeDiagnostics.event(diagnosticAllowed, ModeTrace.APPLIED, current.generation, change.session.mode)
-        change.usage?.let { recordUsage(generation, it) }
+        change.usage?.let {
+            recordUsage(generation, it)
+            ModeDiagnostics.event(diagnosticAllowed && valid(generation),
+                ModeTrace.USAGE_DONE, generation, change.session.mode)
+        }
     }
     private fun insertCharacter(generation: Long, expected: KeyboardMode, c: Char) {
         val current = session.value

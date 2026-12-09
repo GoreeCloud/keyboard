@@ -46,7 +46,7 @@ case "$*" in
         if [[ "$MOCK_CASE" == trace_overflow ]]; then
             for i in {1..80}; do echo "event=APPLIED generation=$i symbols=false case=LOWER"; done
         else
-            printf '%s\n' 'event=CAPS_REQUEST generation=7 symbols=false case=LOWER' 'event=APPLIED generation=7 symbols=false case=CAPS_LOCK' 'unrelated synthetic message' 'event=APPLIED generation=7 symbols=false case=CAPS_LOCK extra=synthetic' 'event=UNKNOWN generation=7 symbols=false case=LOWER'
+            printf '%s\n' 'event=CAPS_REQUEST generation=7 symbols=false case=LOWER' 'event=APPLIED generation=7 symbols=false case=CAPS_LOCK' 'event=RENDER generation=7 symbols=false case=CAPS_LOCK' 'event=USAGE_DONE generation=7 symbols=false case=CAPS_LOCK' 'unrelated synthetic message' 'event=APPLIED generation=7 symbols=false case=CAPS_LOCK extra=synthetic' 'event=UNKNOWN generation=7 symbols=false case=LOWER'
         fi ;;
     'shell input keyevent KEYCODE_WAKEUP'|'shell wm dismiss-keyguard'|'shell svc power stayon true'|'logcat -d -b crash -t 100'|'shell dumpsys activity activities') : ;;
     *) echo "Unexpected fake ADB command" >&2; exit 99 ;;
@@ -135,6 +135,8 @@ class EmulatorRunnerTests(unittest.TestCase):
         self.assertNotIn(" -t ", trace[0])
         self.assertIn("event=CAPS_REQUEST generation=7 symbols=false case=LOWER", output)
         self.assertIn("event=APPLIED generation=7 symbols=false case=CAPS_LOCK", output)
+        self.assertIn("event=RENDER generation=7 symbols=false case=CAPS_LOCK", output)
+        self.assertIn("event=USAGE_DONE generation=7 symbols=false case=CAPS_LOCK", output)
         self.assertNotIn("unrelated synthetic message", output)
         self.assertNotIn("extra=synthetic", output)
         self.assertNotIn("event=UNKNOWN", output)
