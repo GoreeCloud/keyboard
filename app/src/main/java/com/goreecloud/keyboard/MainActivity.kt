@@ -15,11 +15,24 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.goreecloud.keyboard.typing.PracticeSuggestionPreview
+import com.goreecloud.keyboard.typing.SuggestionKind
 
 class MainActivity : ComponentActivity() {
     private val enabled = mutableStateOf(false)
     private val selected = mutableStateOf(false)
     private val analytics = mutableStateOf(UsageSnapshot())
+    private val practice = mutableStateOf("")
+    private val preview = mutableStateOf<PracticeSuggestionPreview.Result?>(null)
+    private val practiceEngine by lazy { PracticeSuggestionPreview() }
+    private fun clearPractice() {
+        preview.value = null
+        practice.value = ""
+    }
+    override fun onPause() {
+        clearPractice()
+        super.onPause()
+    }
     private val component get() = ComponentName(this, KeyboardService::class.java)
     private fun refresh() {
         analytics.value = KeyboardAnalytics.ledger(this).snapshot()
@@ -31,7 +44,10 @@ class MainActivity : ComponentActivity() {
             ?.let(ComponentName::unflattenFromString) == component
     }
     override fun onResume() { super.onResume(); refresh() }
-    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) refresh() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) refresh() else preview.value = null
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -58,10 +74,37 @@ class MainActivity : ComponentActivity() {
                         }
                         HorizontalDivider()
                         Text("Practice", style = MaterialTheme.typography.titleLarge)
-                        var sample by remember { mutableStateOf("") }
-                        OutlinedTextField(sample, { sample = it }, Modifier.fillMaxWidth(),
-                            label = { Text("Type a sample") }, supportingText = { Text("Use test text only. Not saved by Keyboard.") })
-                        TextButton(onClick = { sample = "" }) { Text("Clear sample") }
+                        OutlinedTextField(practice.value, {
+                            preview.value = null
+                            practice.value = it
+                        }, Modifier.fillMaxWidth(),
+                            label = { Text("Type a sample") }, supportingText = { Text("Use test text only. Cleared when leaving this screen.") })
+                        TextButton(onClick = { clearPractice() }) { Text("Clear sample") }
+                        Text("Rhythm Lab", style = MaterialTheme.typography.titleMedium)
+                        Text("Preview offline English word completions and possible corrections. Enter one test word (1–24 ASCII letters), then request a preview. Nothing is automatically replaced or learned.")
+                        OutlinedButton(onClick = {
+                            preview.value = practiceEngine.request(practice.value, explicitlyRequested = true)
+                        }, enabled = practice.value.isNotEmpty()) {
+                            Text("Preview word suggestions")
+                        }
+                        preview.value?.let { result ->
+                            when (result.status) {
+                                PracticeSuggestionPreview.Status.NOT_REQUESTED -> Unit
+                                PracticeSuggestionPreview.Status.INVALID_SAMPLE ->
+                                    Text("Use one word containing only English letters, up to 24 characters.")
+                                PracticeSuggestionPreview.Status.NO_MATCHES ->
+                                    Text("No matches in the current small English seed vocabulary.")
+                                PracticeSuggestionPreview.Status.READY ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        result.suggestions.forEach { suggestion ->
+                                            Text(suggestion.word, style = MaterialTheme.typography.titleSmall)
+                                            Text(if (suggestion.kind == SuggestionKind.COMPLETION) "Completion preview" else "Possible correction",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                            }
+                        }
                         HorizontalDivider()
                         Text("Privacy", style = MaterialTheme.typography.titleLarge)
                         Text("This build has no network permission, learning, clipboard history, microphone access or raw typing telemetry.")
@@ -72,7 +115,7 @@ class MainActivity : ComponentActivity() {
                             onRefresh = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).snapshot() })
                         HorizontalDivider()
                         Text("About", style = MaterialTheme.typography.titleLarge)
-                        Text("$installedVersion · MIT\nEnglish (US) · Basic typing\nAdvanced features are not yet implemented.")
+                        Text("$installedVersion · MIT\nEnglish (US) · Basic typing and Rhythm Lab preview\nLive suggestions and advanced features are not yet implemented.")
                     }
                 }
             }
