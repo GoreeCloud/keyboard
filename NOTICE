@@ -1,0 +1,7 @@
+GoreeCloud Keyboard
+Copyright (c) 2026 GoreeCloud
+
+Native neutral token mapping from GoreeCloud UI:
+https://github.com/GoreeCloud/gc-ui/blob/2c5642c197c84f63c8143888e822f8d67a5f950f/tokens/gc.tokens.json
+Source manifest identifies MIT; token values are alpha candidates, not evidence of UI acceptance.
+No upstream keyboard source, proprietary gesture library, models or third-party artwork imported.
