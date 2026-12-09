@@ -15,10 +15,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.goreecloud.keyboard.clipboard.ClipboardStudio
 import com.goreecloud.keyboard.typing.PracticeSuggestionPreview
 import com.goreecloud.keyboard.typing.SuggestionKind
 
 class MainActivity : ComponentActivity() {
+    private val clipboard by lazy { ClipboardStudio(this) { hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) } }
     private val enabled = mutableStateOf(false)
     private val selected = mutableStateOf(false)
     private val analytics = mutableStateOf(UsageSnapshot())
@@ -31,6 +33,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onPause() {
         clearPractice()
+        clipboard.close()
         super.onPause()
     }
     private val component get() = ComponentName(this, KeyboardService::class.java)
@@ -46,10 +49,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); refresh() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) refresh() else preview.value = null
+        if (hasFocus) refresh() else { preview.value = null; clipboard.close() }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         analytics.value = KeyboardAnalytics.ledger(this).snapshot()
         @Suppress("DEPRECATION")
@@ -72,6 +76,8 @@ class MainActivity : ComponentActivity() {
                             onClick = { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }) {
                             Text("Choose keyboard")
                         }
+                        HorizontalDivider()
+                        clipboard.Panel()
                         HorizontalDivider()
                         Text("Practice", style = MaterialTheme.typography.titleLarge)
                         OutlinedTextField(practice.value, {
@@ -107,7 +113,7 @@ class MainActivity : ComponentActivity() {
                         }
                         HorizontalDivider()
                         Text("Privacy", style = MaterialTheme.typography.titleLarge)
-                        Text("This build has no network permission, learning, clipboard history, microphone access or raw typing telemetry.")
+                        Text("This build has no network permission, automatic clipboard history, learning, microphone access or raw typing telemetry.")
                         HorizontalDivider()
                         AnalyticsPanel(analytics.value,
                             onEnabled = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
