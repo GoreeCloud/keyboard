@@ -73,42 +73,42 @@ import androidx.compose.ui.unit.sp
             }
         } else {
             val rows = if (symbols) listOf("1234567890", "@#$%&*-+()", "!\"':;/?") else listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-            // Case/layout changes must replace the visible and accessibility key
-            // identities together. Ordinary lower-case typing keeps them stable.
-            key(session.generation, symbols, mode.letterCase) {
-                rows.forEachIndexed { i, row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        if (i == 1 && !symbols) Spacer(Modifier.weight(.5f))
-                        if (i == 2 && symbols) Spacer(Modifier.weight(1.4f))
-                        if (i == 2 && !symbols) Key(
-                            if (mode.letterCase == LetterCase.CAPS_LOCK) "⇪" else "⇧",
-                            Modifier.weight(1.4f), height, mode.shiftLabel, true, mode.uppercase,
-                            onLongClick = { onMode(mode, SessionModeAction.CAPS_LOCK) }
-                        ) { onMode(mode, SessionModeAction.SHIFT) }
-                        row.forEach { c ->
-                            val value = mode.character(c)
-                            Key(value, Modifier.weight(1f), height) {
-                                onCharacter(c, mode)
-                            }
+            // Mode changes replace the character-key semantics rather than reusing
+            // alphabetic node identities for unrelated symbols.
+            key(symbols) {
+            rows.forEachIndexed { i, row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (i == 1 && !symbols) Spacer(Modifier.weight(.5f))
+                    if (i == 2 && symbols) Spacer(Modifier.weight(1.4f))
+                    if (i == 2 && !symbols) Key(
+                        if (mode.letterCase == LetterCase.CAPS_LOCK) "⇪" else "⇧",
+                        Modifier.weight(1.4f), height, mode.shiftLabel, true, mode.uppercase,
+                        onLongClick = { onMode(mode, SessionModeAction.CAPS_LOCK) }
+                    ) { onMode(mode, SessionModeAction.SHIFT) }
+                    row.forEach { c ->
+                        val value = mode.character(c)
+                        Key(value, Modifier.weight(1f), height) {
+                            onCharacter(c, mode)
                         }
-                        if (i == 2) Key("⌫", Modifier.weight(1.4f), height, "Delete", true, onClick = onDelete)
-                        if (i == 1 && !symbols) Spacer(Modifier.weight(.5f))
                     }
+                    if (i == 2) Key("⌫", Modifier.weight(1.4f), height, "Delete", true, onClick = onDelete)
+                    if (i == 1 && !symbols) Spacer(Modifier.weight(.5f))
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Key(if (symbols) "ABC" else "?123", Modifier.weight(1.45f), height,
-                        if (symbols) "Letters" else "Numbers and symbols", true) { onMode(mode, SessionModeAction.SYMBOLS) }
-                    Key(",", Modifier.weight(.85f), height) { onText(",") }
-                    if (!symbols) {
-                        val locked = mode.letterCase == LetterCase.CAPS_LOCK
-                        Key(if (locked) "CAPS" else "Caps", Modifier.weight(1.35f), height,
-                            "Caps lock control", special = true, emphasized = locked,
-                            state = if (locked) "On" else "Off") { onMode(mode, SessionModeAction.CAPS_LOCK) }
-                    }
-                    Key("English", Modifier.weight(if (symbols) 4f else 2.65f), height, "Space") { onText(" ") }
-                    Key(".", Modifier.weight(.85f), height) { onText(".") }
-                    Key(policy.actionLabel, Modifier.weight(1.6f), height, special = true, emphasized = true, onClick = onAction)
+            }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Key(if (symbols) "ABC" else "?123", Modifier.weight(1.45f), height,
+                    if (symbols) "Letters" else "Numbers and symbols", true) { onMode(mode, SessionModeAction.SYMBOLS) }
+                Key(",", Modifier.weight(.85f), height) { onText(",") }
+                if (!symbols) {
+                    val locked = mode.letterCase == LetterCase.CAPS_LOCK
+                    Key(if (locked) "CAPS" else "Caps", Modifier.weight(1.35f), height,
+                        "Caps lock control", special = true, emphasized = locked,
+                        state = if (locked) "On" else "Off") { onMode(mode, SessionModeAction.CAPS_LOCK) }
                 }
+                Key("English", Modifier.weight(if (symbols) 4f else 2.65f), height, "Space") { onText(" ") }
+                Key(".", Modifier.weight(.85f), height) { onText(".") }
+                Key(policy.actionLabel, Modifier.weight(1.6f), height, special = true, emphasized = true, onClick = onAction)
             }
         }
     }
