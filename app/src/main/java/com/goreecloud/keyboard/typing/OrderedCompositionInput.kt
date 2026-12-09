@@ -13,6 +13,9 @@ internal class OrderedCompositionInput(
         class Letter(val value: Char) : Command {
             override fun toString() = "Letter(redacted)"
         }
+        class Delimiter(val value: Char) : Command {
+            override fun toString() = "Delimiter(redacted)"
+        }
         object End : Command
     }
 
@@ -44,6 +47,13 @@ internal class OrderedCompositionInput(
 
     fun endWord(origin: SuggestionScope): Result = submit(origin, Command.End)
 
+    fun delimiter(origin: SuggestionScope, value: Char): Result {
+        if (dispatching) return Result(Status.BACKPRESSURE)
+        if (!current(origin)) return Result(Status.CANCELLED, finish())
+        if (!supportsDelimiter(value)) return Result(Status.NOT_ATTEMPTED)
+        return submit(origin, Command.Delimiter(value))
+    }
+
     private fun submit(origin: SuggestionScope, command: Command): Result {
         // Never accept an event during a reentrant native dispatch.
         if (dispatching) return Result(Status.BACKPRESSURE)
@@ -69,6 +79,7 @@ internal class OrderedCompositionInput(
             when (command) {
                 is Command.Letter -> writer.append(origin, command.value)
                 Command.End -> writer.endWord(origin)
+                is Command.Delimiter -> writer.delimiter(origin, command.value)
             }
         } finally { dispatching = false }
     }
