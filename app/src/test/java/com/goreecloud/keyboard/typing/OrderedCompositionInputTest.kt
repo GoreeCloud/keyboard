@@ -14,7 +14,7 @@ class OrderedCompositionInputTest {
         when (method.name) {
             "setComposingText" -> ops.add(args!![0].toString())
             "finishComposingText" -> ops.add("END")
-            "commitText" -> ops.add("COMMIT")
+            "commitText" -> ops.add("COMMIT:" + args!![0].toString())
             else -> error("Unexpected editor operation")
         }
         accepted
@@ -101,5 +101,54 @@ class OrderedCompositionInputTest {
         assertTrue(input.idle(live()))
         scope=null
         assertFalse(input.idle(SuggestionScope(connection,1)))
+    }
+
+    @Test fun delimiterAndFollowingLettersCannotOvertakeTermination() {
+        begin(); input.letter(live(),'t')
+        assertEquals(OrderedCompositionInput.Status.QUEUED,input.endWord(live()).status)
+        assertEquals(OrderedCompositionInput.Status.QUEUED,input.delimiter(live(),' ').status)
+        assertEquals(OrderedCompositionInput.Status.QUEUED,input.letter(live(),'h').status)
+        ack(10,11)
+        assertEquals(listOf("t","END"),ops)
+        input.onSelection(live(),11,11,11,11,-1,-1)
+        assertEquals(listOf("t","END","COMMIT: "),ops)
+        assertNull(input.preview(live()))
+        input.onSelection(live(),11,11,12,12,-1,-1)
+        assertEquals(listOf("t","END","COMMIT: ","h"),ops)
+        ack(12,13,12)
+        assertNotNull(input.preview(live()))
+    }
+
+    @Test fun delimiterCannotReplaceAcknowledgedWord() {
+        begin(); input.letter(live(),'t'); ack(10,11)
+        assertEquals(OrderedCompositionInput.Status.NOT_ATTEMPTED,input.delimiter(live(),' ').status)
+        assertEquals(listOf("t"),ops)
+        assertNotNull(input.preview(live()))
+    }
+
+    @Test fun uncertainDelimiterNeverReplaysAndCancelsTail() {
+        begin(); input.letter(live(),'t'); input.endWord(live())
+        input.delimiter(live(),' '); input.letter(live(),'h'); ack(10,11)
+        accepted=false
+        assertEquals(OrderedCompositionInput.Result(OrderedCompositionInput.Status.UNKNOWN,1),
+            input.onSelection(live(),11,11,11,11,-1,-1))
+        assertEquals(listOf("t","END","COMMIT: "),ops)
+        assertFalse(input.idle(live()))
+    }
+
+    @Test fun unsupportedDelimitersNeverEnterQueue() {
+        begin(); input.letter(live(),'t')
+        for(c in listOf('a','\n','é','\t')) {
+            assertEquals(OrderedCompositionInput.Status.NOT_ATTEMPTED,input.delimiter(live(),c).status)
+        }
+        assertEquals(0,input.finish())
+        assertEquals(listOf("t"),ops)
+    }
+
+    @Test fun invalidDelimiterAcknowledgementCancelsFollowingInput() {
+        begin(); input.delimiter(live(),'.'); input.letter(live(),'h')
+        assertEquals(OrderedCompositionInput.Result(OrderedCompositionInput.Status.CANCELLED,1),
+            input.onSelection(live(),10,10,12,12,-1,-1))
+        assertEquals(listOf("COMMIT:."),ops)
     }
 }

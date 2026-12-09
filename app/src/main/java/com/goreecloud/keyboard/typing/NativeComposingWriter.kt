@@ -23,6 +23,7 @@ internal class NativeComposingWriter(
         class Pending(val composition: OwnedComposition, val oldCursor: Int) : State
         class Acknowledged(val composition: OwnedComposition) : State
         class Ending(val cursor: Int) : State
+        class Separating(val oldCursor: Int, val newCursor: Int) : State
         object InFlight : State
         object Blocked : State
     }
@@ -98,6 +99,13 @@ internal class NativeComposingWriter(
                     state = State.Idle(before.cursor)
                 } else block()
             }
+            is State.Separating -> {
+                if (oldStart == before.oldCursor && oldEnd == before.oldCursor &&
+                    newStart == before.newCursor && newEnd == before.newCursor &&
+                    candidatesStart == -1 && candidatesEnd == -1) {
+                    state = State.Idle(before.newCursor)
+                } else block()
+            }
             State.InFlight -> block() // Reentrant acknowledgement is ambiguous.
             State.Blocked -> Unit
         }
@@ -124,7 +132,7 @@ internal class NativeComposingWriter(
                 oldCursor = c.end
                 token = c.token + letter
             }
-            is State.Pending, is State.Ending, State.InFlight -> return WriteOutcome.BUSY
+            is State.Pending, is State.Ending, is State.Separating, State.InFlight -> return WriteOutcome.BUSY
             else -> return WriteOutcome.NOT_ATTEMPTED
         }
         if (start > Int.MAX_VALUE - token.length || revision == Long.MAX_VALUE)
@@ -159,7 +167,7 @@ internal class NativeComposingWriter(
         val live = active() ?: return WriteOutcome.NOT_ATTEMPTED
         if (!live.matches(origin)) return WriteOutcome.NOT_ATTEMPTED
         val before = state
-        if (before is State.Pending || before is State.Ending || before === State.InFlight)
+        if (before is State.Pending || before is State.Ending || before is State.Separating || before === State.InFlight)
             return WriteOutcome.BUSY
         if (before !is State.Acknowledged) return WriteOutcome.NOT_ATTEMPTED
         visible = null
@@ -174,6 +182,32 @@ internal class NativeComposingWriter(
             return WriteOutcome.UNKNOWN
         }
         state = State.Ending(before.composition.end)
+        return WriteOutcome.AWAITING_ACK
+    }
+
+    /** Insert one explicit delimiter only at an observed idle cursor.
+     * An owned word must be finished and acknowledged first. No fallback,
+     * automatic correction, or implicit delimiter after a candidate selection.
+     */
+    fun delimiter(origin: SuggestionScope, value: Char): WriteOutcome {
+        val live = active() ?: return WriteOutcome.NOT_ATTEMPTED
+        if (!live.matches(origin) || !supportsDelimiter(value)) return WriteOutcome.NOT_ATTEMPTED
+        val before = state
+        if (before is State.Pending || before is State.Ending ||
+            before is State.Separating || before === State.InFlight) return WriteOutcome.BUSY
+        if (before !is State.Idle || before.cursor == Int.MAX_VALUE) return WriteOutcome.NOT_ATTEMPTED
+        visible = null
+        coordinator.invalidate()
+        state = State.InFlight
+        val accepted = try {
+            live.connection.commitText(value.toString(), 1)
+        } catch (_: RuntimeException) { false }
+        if (active()?.matches(live) != true) return WriteOutcome.UNKNOWN
+        if (!accepted || state !== State.InFlight) {
+            block()
+            return WriteOutcome.UNKNOWN
+        }
+        state = State.Separating(before.cursor, before.cursor + 1)
         return WriteOutcome.AWAITING_ACK
     }
 
@@ -212,3 +246,5 @@ internal class NativeComposingWriter(
         revision = 0
     }
 }
+
+internal fun supportsDelimiter(value: Char): Boolean = value in " ,.!?;:"

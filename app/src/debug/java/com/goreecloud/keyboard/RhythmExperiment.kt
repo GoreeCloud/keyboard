@@ -18,6 +18,7 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
     private var started by mutableStateOf(false)
     private var terminal by mutableStateOf(false)
     private var ending by mutableStateOf(false)
+    private var separating by mutableStateOf(false)
     private var status by mutableStateOf("Rhythm QA not started")
     private var candidate by mutableStateOf<ComposingEditPlanner.Preview?>(null)
     private val input by lazy { OrderedCompositionInput({ if (eligible && started) current() else null }) }
@@ -40,6 +41,7 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
         started = false
         terminal = false
         ending = false
+        separating = false
         candidate = null
         status = "Rhythm QA not started"
         generation = -1
@@ -75,14 +77,14 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
 
     private fun letter(expected: Long, value: Char) {
         val live = scope(expected) ?: return
-        if (!started || terminal || ending) return
+        if (!started || terminal || ending || separating) return
         candidate = null
         report(input.letter(live, value))
     }
 
     private fun endWord(expected: Long) {
         val live = scope(expected) ?: return
-        if (!started || terminal || ending || candidate == null) return
+        if (!started || terminal || ending || separating || candidate == null) return
         candidate = null
         ending = true
         val result = input.endWord(live)
@@ -94,11 +96,25 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
         }
     }
 
+    private fun space(expected: Long) {
+        val live = scope(expected) ?: return
+        if (!started || terminal || ending || separating || !input.idle(live)) return
+        candidate = null
+        separating = true
+        val result = input.delimiter(live, ' ')
+        report(result)
+        if (result.status != OrderedCompositionInput.Status.AWAITING_ACK) {
+            separating = false
+            terminal = true
+            input.finish()
+        }
+    }
+
     // A single explicit synthetic action creates three rapid letter events.
     // The second and third must queue while the first write awaits its callback.
     private fun burst(expected: Long) {
         val live = scope(expected) ?: return
-        if (!started || terminal || ending || !input.idle(live)) return
+        if (!started || terminal || ending || separating || !input.idle(live)) return
         candidate = null
         for (c in "teh") {
             val result = input.letter(live, c)
@@ -114,7 +130,7 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
 
     private fun choose(expected: Long, preview: ComposingEditPlanner.Preview, index: Int) {
         val live = scope(expected) ?: return
-        if (!started || terminal || ending || candidate !== preview) return
+        if (!started || terminal || ending || separating || candidate !== preview) return
         candidate = null
         status = when (input.select(live, preview, index)) {
             CommitResult.APPLIED -> "Rhythm QA replacement acknowledged"
@@ -137,6 +153,10 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
             ending = false
             status = "Rhythm QA word ended"
         }
+        else if (separating && input.idle(live)) {
+            separating = false
+            status = "Rhythm QA space inserted"
+        }
         else if (candidate != null) status = "Rhythm QA preview ready"
         else if (candidatesStart == -1 && candidatesEnd == -1 && newStart == newEnd && newStart >= 0 &&
             status == "Rhythm QA move cursor") status = "Rhythm QA cursor observed"
@@ -151,14 +171,20 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
                 Text(status)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!started) Button(onClick = { start(expected) }) { Text("Start Rhythm QA") }
-                    else if (!terminal && !ending) {
+                    else if (!terminal && !ending && !separating) {
                         for (c in listOf('t', 'e', 'h')) {
                             Button(onClick = { letter(expected, c) }) { Text("QA $c") }
                         }
                     }
                     OutlinedButton(onClick = onHide) { Text("Hide") }
                 }
-                if (started && !terminal && !ending && status == "Rhythm QA word ended") {
+                if (started && !terminal && !ending && !separating && status == "Rhythm QA word ended") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = { space(expected) }) { Text("QA space") }
+                        OutlinedButton(onClick = { burst(expected) }) { Text("QA burst") }
+                    }
+                }
+                if (started && !terminal && !ending && !separating && status == "Rhythm QA space inserted") {
                     OutlinedButton(onClick = { burst(expected) }) { Text("QA burst") }
                 }
                 val preview = candidate
