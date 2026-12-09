@@ -32,6 +32,20 @@ class EditorPolicyTest {
         assertTrue(p.decimal); assertTrue(p.signed)
         assertFalse(EditorPolicy.from(T.TYPE_CLASS_NUMBER, 0).decimal)
     }
+    @Test fun optionalAnalyticsOnlyForOrdinaryNonPrivateText() {
+        val ordinary = T.TYPE_CLASS_TEXT
+        assertTrue(EditorPolicy.from(ordinary, 0).allowsUsageAnalytics(ordinary))
+        assertFalse(EditorPolicy.from(ordinary, E.IME_FLAG_NO_PERSONALIZED_LEARNING).allowsUsageAnalytics(ordinary))
+        for (type in listOf(T.TYPE_NULL, T.TYPE_CLASS_PHONE, T.TYPE_CLASS_DATETIME, T.TYPE_CLASS_NUMBER,
+            ordinary or T.TYPE_TEXT_VARIATION_PASSWORD, ordinary or T.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            ordinary or T.TYPE_TEXT_VARIATION_WEB_PASSWORD, ordinary or T.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            ordinary or T.TYPE_TEXT_VARIATION_URI, ordinary or T.TYPE_TEXT_VARIATION_PERSON_NAME,
+            ordinary or T.TYPE_TEXT_VARIATION_POSTAL_ADDRESS, ordinary or T.TYPE_TEXT_VARIATION_FILTER,
+            ordinary or T.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)) {
+            assertFalse("Unexpected analytics eligibility for input type " + type,
+                EditorPolicy.from(type, 0).allowsUsageAnalytics(type))
+        }
+    }
     @Test fun standardAndCustomActions() {
         assertEquals(E.IME_ACTION_SEARCH, EditorPolicy.from(T.TYPE_CLASS_TEXT, E.IME_ACTION_SEARCH).action)
         assertEquals("Search", EditorPolicy.from(T.TYPE_CLASS_TEXT, E.IME_ACTION_SEARCH).actionLabel)

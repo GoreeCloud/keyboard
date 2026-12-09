@@ -13,6 +13,10 @@ internal data class EditorPolicy(
     val decimal: Boolean = false,
     val signed: Boolean = false,
 ) {
+    // Only ordinary text is eligible; exclude unknown, private and specialized editors.
+    fun allowsUsageAnalytics(inputType: Int): Boolean = layout == Layout.TEXT && !privateField &&
+        (inputType and InputType.TYPE_MASK_VARIATION) == InputType.TYPE_TEXT_VARIATION_NORMAL
+
     companion object {
         fun from(type: Int, options: Int, customActionId: Int = 0, hasCustomLabel: Boolean = false): EditorPolicy {
             val cls = type and InputType.TYPE_MASK_CLASS
