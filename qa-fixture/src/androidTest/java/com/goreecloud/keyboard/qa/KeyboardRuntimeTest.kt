@@ -200,6 +200,121 @@ class KeyboardRuntimeTest {
     private fun statusEquals(activity: QaEditorActivity, expected: String) =
         await("fixture status: $expected") { onMain { activity.status.text.toString() == expected } }
 
+    private fun appNode(label: String): AccessibilityNodeInfo? =
+        freshWindows().asSequence()
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .mapNotNull { match(it.root, product, label) }.firstOrNull()
+
+    private fun appFocused(): Boolean = shell("dumpsys window").lineSequence().any {
+        it.contains("mCurrentFocus=") && it.contains("$product/.MainActivity")
+    } || shell("dumpsys window").lineSequence().any {
+        it.contains("mCurrentFocus=") && it.contains("$product/$product.MainActivity")
+    }
+
+    private fun appScroll(down: Boolean) {
+        assertTrue("Clipboard window focus changed", appFocused())
+        val area = freshWindows().firstOrNull {
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                it.root?.packageName?.toString() == product
+        }?.let { w -> Rect().also { w.getBoundsInScreen(it) } }
+        val r = requireNotNull(area)
+        val x = r.centerX()
+        val high = r.top + (r.height() * 0.75).toInt()
+        val low = r.top + (r.height() * 0.30).toInt()
+        shell("input swipe $x ${if (down) high else low} $x ${if (down) low else high} 350")
+        SystemClock.sleep(300)
+    }
+
+    private fun appLocate(label: String): AccessibilityNodeInfo {
+        await("clipboard activity focused") { appFocused() }
+        appNode(label)?.let { return it }
+        // Scan the app's own scroll area in both directions, without repeating touches.
+        repeat(6) {
+            appScroll(false)
+            appNode(label)?.let { return it }
+        }
+        repeat(12) {
+            appScroll(true)
+            appNode(label)?.let { return it }
+        }
+        fail("Missing clipboard control: $label")
+        error("Unreachable")
+    }
+
+    private fun appButton(label: String) {
+        val node = appLocate(label)
+        assertTrue("Clipboard control disabled: $label", node.isEnabled)
+        assertTrue("Clipboard window focus changed", appFocused())
+        tap(Rect().also { node.getBoundsInScreen(it) }, label)
+    }
+
+    private fun assertItem(label: String, syntheticText: String) {
+        val node = appLocate(syntheticText)
+        var parent: AccessibilityNodeInfo? = node
+        // Find the card that contains the item header and its synthetic payload,
+        // not the entire scroll container containing every item.
+        repeat(4) {
+            if (match(parent, product, label) != null &&
+                match(parent, product, "GC synthetic clipboard " +
+                    (if (syntheticText.endsWith("alpha")) "beta" else "alpha")) == null) return
+            parent = parent?.parent
+        }
+        fail("Clipboard item order/color association not verified")
+    }
+
+    private fun clipboardScenario(editor: QaEditorActivity) {
+        val manager = editor.getSystemService(android.content.ClipboardManager::class.java)
+        fun launch(text: String, sensitive: Boolean = false) {
+            await("synthetic fixture focused for clipboard") { onMain { editor.hasWindowFocus() } }
+            onMain {
+                val clip = android.content.ClipData.newPlainText("Synthetic QA", text)
+                if (sensitive) clip.description.extras = android.os.PersistableBundle().apply {
+                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                }
+                manager.setPrimaryClip(clip)
+            }
+            shell("am start -W -n $product/.MainActivity")
+            await("clipboard activity foreground") { appFocused() }
+            appButton("Open saved clipboard")
+        }
+        fun leave() {
+            shell("input keyevent KEYCODE_BACK")
+            await("fixture resumed") { onMain { editor.hasWindowFocus() } }
+        }
+        fun save() {
+            appButton("Save current clipboard")
+            appButton("Save text")
+        }
+        // Clean only the disposable test app's explicitly saved collection.
+        launch("GC synthetic clipboard alpha")
+        appButton("Clear all saved items")
+        appButton("Delete all")
+        leave()
+        launch("GC synthetic clipboard alpha")
+        save()
+        appLocate("1 of 30 items")
+        leave()
+        launch("GC synthetic clipboard beta")
+        save()
+        appLocate("2 of 30 items")
+        appButton("Move item 2 up")
+        appButton("Item 1 color: None")
+        appButton("Purple")
+        assertItem("Item 1 · Purple", "GC synthetic clipboard alpha")
+        leave()
+        launch("GC synthetic marked sensitive", sensitive = true)
+        save()
+        appLocate("Clipboard unavailable or marked sensitive. Nothing saved.")
+        appLocate("2 of 30 items")
+        assertItem("Item 1 · Purple", "GC synthetic clipboard alpha")
+        assertItem("Item 2 · None", "GC synthetic clipboard beta")
+        appButton("Clear all saved items")
+        appButton("Delete all")
+        leave()
+        onMain { manager.clearPrimaryClip() }
+        println("QA checkpoint: clipboard encrypted collection, reorder, color and sensitive rejection")
+    }
+
     @Test fun realImeTypingAndPrivacyTransitions() {
         assertTrue("Only a disposable Android emulator is authorized",
             shell("getprop ro.kernel.qemu") == "1" || shell("getprop ro.boot.qemu") == "1")
@@ -384,6 +499,7 @@ class KeyboardRuntimeTest {
             assertNull("Synthetic panel must not appear in a private field", find(product, "Synthetic Rhythm QA only"))
             key("Hide")
             await("IME dismissed after experiment") { find(product, "Hide") == null }
+            clipboardScenario(editor)
 
         } finally {
             activeFixture = null
