@@ -84,7 +84,8 @@ class KeyboardRuntimeTest {
             "Rhythm QA cursor observed", "Rhythm QA denied", "Rhythm QA awaiting acknowledgement",
             "Rhythm QA preview ready", "Rhythm QA replacement acknowledged",
             "Rhythm QA replacement denied", "Rhythm QA replacement uncertain",
-            "Rhythm QA input not accepted", "Rhythm QA input not attempted")
+            "Rhythm QA input not accepted", "Rhythm QA input not attempted",
+            "QA finish word", "QA burst", "Rhythm QA word ended", "Rhythm QA queued")
 
     private fun imeKeyDiagnostics(root: AccessibilityNodeInfo?): List<String> {
         val result = mutableListOf<String>()
@@ -338,8 +339,32 @@ class KeyboardRuntimeTest {
             }
             visible("Use the")
             textEquals(editor, "QA rhythm editor", " teh")
+            key("QA finish word")
+            visible("Rhythm QA word ended")
+            textEquals(editor, "QA rhythm editor", " teh")
+            await("termination cleared composing span without changing text") {
+                onMain {
+                    val value = editor.fields.getValue("QA rhythm editor").text
+                    BaseInputConnection.getComposingSpanStart(value) == -1 &&
+                        BaseInputConnection.getComposingSpanEnd(value) == -1
+                }
+            }
+            assertNull("Terminated preview must disappear", find(product, "Use the"))
+            // No implicit delimiter: the adjacent second test span intentionally
+            // checks exact ownership at a nonzero offset after termination.
+            key("QA burst")
+            textEquals(editor, "QA rhythm editor", " tehteh")
+            await("rapid input acknowledged exact second composing span") {
+                onMain {
+                    val value = editor.fields.getValue("QA rhythm editor").text
+                    BaseInputConnection.getComposingSpanStart(value) == 4 &&
+                        BaseInputConnection.getComposingSpanEnd(value) == 7
+                }
+            }
+            visible("Rhythm QA preview ready")
+            visible("Use the")
             key("Use the")
-            textEquals(editor, "QA rhythm editor", " the")
+            textEquals(editor, "QA rhythm editor", " tehthe")
             visible("Rhythm QA replacement acknowledged")
             await("composing span cleared") {
                 onMain { BaseInputConnection.getComposingSpanStart(editor.fields.getValue("QA rhythm editor").text) == -1 }

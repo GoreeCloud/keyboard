@@ -97,6 +97,9 @@ internal class OrderedCompositionInput(
         }
     }
 
+    fun idle(origin: SuggestionScope): Boolean =
+        current(origin) && queue.isEmpty() && !dispatching && writer.idle(origin)
+
     fun preview(origin: SuggestionScope): ComposingEditPlanner.Preview? {
         if (!current(origin) || queue.isNotEmpty() || dispatching) return null
         return writer.preview()

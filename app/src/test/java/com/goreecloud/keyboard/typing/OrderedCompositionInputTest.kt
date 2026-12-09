@@ -86,4 +86,20 @@ class OrderedCompositionInputTest {
         assertNull(input.preview(live()))
         assertEquals(listOf("t"),ops)
     }
+
+    @Test fun idleRequiresKnownCursorAndNoPendingCommandsOrComposition() {
+        assertTrue(input.begin(live(), T.TYPE_CLASS_TEXT,0,true).allowed)
+        assertFalse(input.idle(live()))
+        input.onSelection(live(),10,10,10,10,-1,-1)
+        assertTrue(input.idle(live()))
+        input.letter(live(),'t')
+        assertFalse(input.idle(live()))
+        input.endWord(live())
+        ack(10,11)
+        assertFalse(input.idle(live()))
+        input.onSelection(live(),11,11,11,11,-1,-1)
+        assertTrue(input.idle(live()))
+        scope=null
+        assertFalse(input.idle(SuggestionScope(connection,1)))
+    }
 }

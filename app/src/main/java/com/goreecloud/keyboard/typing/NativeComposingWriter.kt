@@ -177,6 +177,10 @@ internal class NativeComposingWriter(
         return WriteOutcome.AWAITING_ACK
     }
 
+    /** No composition or pending operation remains in this known active scope. */
+    fun idle(origin: SuggestionScope): Boolean =
+        active()?.matches(origin) == true && state is State.Idle
+
     fun preview(): ComposingEditPlanner.Preview? {
         visible = null
         if (active() == null || state !is State.Acknowledged) return null
