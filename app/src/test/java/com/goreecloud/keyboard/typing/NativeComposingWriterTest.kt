@@ -15,9 +15,14 @@ class NativeComposingWriterTest {
         var hook: (() -> Unit)? = null
         val connection = Proxy.newProxyInstance(InputConnection::class.java.classLoader,
             arrayOf(InputConnection::class.java)) { _, method, args ->
-            check(method.name in setOf("setComposingText", "commitText") &&
-                args?.size == 2 && args[1] == 1)
-            ops.add(method.name to args[0].toString())
+            if (method.name == "finishComposingText") {
+                check(args.isNullOrEmpty())
+                ops.add(method.name to "")
+            } else {
+                check(method.name in setOf("setComposingText", "commitText") &&
+                    args?.size == 2 && args[1] == 1)
+                ops.add(method.name to args[0].toString())
+            }
             hook?.invoke()
             if (throws) throw IllegalStateException("Synthetic failure")
             accept
@@ -173,5 +178,55 @@ class NativeComposingWriterTest {
         assertFalse(writer.begin(scope(),T.TYPE_CLASS_TEXT,0,true))
         assertEquals(WriteOutcome.NOT_ATTEMPTED,writer.append(scope(),'e'))
         assertEquals(2,editor.ops.size)
+    }
+
+    @Test fun terminationPreservesTextAndAllowsFreshWordOnlyAfterAck() {
+        begin(); idle(); type("teh")
+        val old = requireNotNull(writer.preview())
+        assertEquals(WriteOutcome.AWAITING_ACK, writer.endWord(scope()))
+        assertEquals("finishComposingText" to "", editor.ops.last())
+        assertNull(writer.preview())
+        assertEquals(CommitResult.STALE_OR_DENIED, writer.select(old, 0))
+        assertEquals(WriteOutcome.BUSY, writer.append(scope(), 'h'))
+        assertEquals(WriteOutcome.BUSY, writer.endWord(scope()))
+        writer.onSelection(scope(),13,13,13,13,-1,-1)
+        assertEquals(WriteOutcome.AWAITING_ACK, writer.append(scope(),'h'))
+        ack(13,14,13)
+        assertEquals("setComposingText" to "h", editor.ops.last())
+        assertEquals(5, editor.ops.size)
+    }
+
+    @Test fun terminationCannotAdoptOrFinishUnownedComposition() {
+        begin(); idle()
+        assertEquals(WriteOutcome.NOT_ATTEMPTED, writer.endWord(scope()))
+        assertEquals(WriteOutcome.AWAITING_ACK, writer.append(scope(),'t'))
+        assertEquals(WriteOutcome.BUSY, writer.endWord(scope()))
+        assertEquals(1, editor.ops.size)
+    }
+
+    @Test fun wrongTerminationCallbackBlocksNewWord() {
+        begin(); idle(); type("th")
+        assertEquals(WriteOutcome.AWAITING_ACK, writer.endWord(scope()))
+        writer.onSelection(scope(),12,12,12,12,10,12)
+        writer.onSelection(scope(),12,12,12,12,-1,-1)
+        assertEquals(WriteOutcome.NOT_ATTEMPTED, writer.append(scope(),'e'))
+        assertEquals(3, editor.ops.size)
+    }
+
+    @Test fun failedTerminationCannotBeRetried() {
+        begin(); idle(); type("th")
+        editor.accept=false
+        assertEquals(WriteOutcome.UNKNOWN, writer.endWord(scope()))
+        assertEquals(WriteOutcome.NOT_ATTEMPTED, writer.endWord(scope()))
+        assertEquals(WriteOutcome.NOT_ATTEMPTED, writer.append(scope(),'e'))
+        assertEquals(3, editor.ops.size)
+    }
+
+    @Test fun reentrantTerminationCallbackIsUnknown() {
+        begin(); idle(); type("th")
+        editor.hook={writer.onSelection(scope(),12,12,12,12,-1,-1)}
+        assertEquals(WriteOutcome.UNKNOWN, writer.endWord(scope()))
+        assertEquals(WriteOutcome.NOT_ATTEMPTED, writer.append(scope(),'e'))
+        assertEquals(3, editor.ops.size)
     }
 }
