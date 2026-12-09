@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +17,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,9 +52,6 @@ import androidx.compose.ui.unit.sp
             Text(if (policy.privateField) "Private field" else "Offline · English",
                 Modifier.weight(1f).padding(horizontal = 4.dp), color = colors.onSurfaceVariant,
                 fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (session.active && policy.layout == Layout.TEXT && !symbols) {
-                CapsControl(mode.letterCase == LetterCase.CAPS_LOCK) { applyMode(ExplicitModeAction.CAPS_LOCK) }
-            }
             Tool("Switch", onSwitch, session.active)
             Tool("Hide", onHide, session.active)
         }
@@ -108,26 +105,17 @@ import androidx.compose.ui.unit.sp
                 Key(if (symbols) "ABC" else "?123", Modifier.weight(1.45f), height,
                     if (symbols) "Letters" else "Numbers and symbols", true) { applyMode(ExplicitModeAction.SYMBOLS) }
                 Key(",", Modifier.weight(.85f), height) { onText(",") }
-                Key("English", Modifier.weight(4f), height, "Space") { onText(" ") }
+                if (!symbols) {
+                    val locked = mode.letterCase == LetterCase.CAPS_LOCK
+                    Key(if (locked) "CAPS" else "Caps", Modifier.weight(1.35f), height,
+                        "Caps lock control", special = true, emphasized = locked,
+                        state = if (locked) "On" else "Off") { applyMode(ExplicitModeAction.CAPS_LOCK) }
+                }
+                Key("English", Modifier.weight(if (symbols) 4f else 2.65f), height, "Space") { onText(" ") }
                 Key(".", Modifier.weight(.85f), height) { onText(".") }
                 Key(policy.actionLabel, Modifier.weight(1.6f), height, special = true, emphasized = true, onClick = onAction)
             }
         }
-    }
-}
-
-// Explicit switch provides the same state transition without requiring a timed gesture.
-@Composable private fun CapsControl(locked: Boolean, onToggle: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-        .clip(RoundedCornerShape(12.dp))
-        .background(if (locked) colors.primaryContainer else colors.surface)
-        .toggleable(value = locked, role = Role.Switch, onValueChange = { onToggle() })
-        .semantics { contentDescription = "Caps lock control" }
-        .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-        Text(if (locked) "CAPS" else "Caps",
-            color = if (locked) colors.onPrimaryContainer else colors.onSurface,
-            fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -144,6 +132,7 @@ import androidx.compose.ui.unit.sp
 @Composable private fun Key(label: String, modifier: Modifier, height: androidx.compose.ui.unit.Dp,
     description: String? = null, special: Boolean = false, emphasized: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    state: String? = null,
     onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val background = if (emphasized) colors.primary else if (special) colors.primaryContainer else colors.surface
@@ -152,7 +141,10 @@ import androidx.compose.ui.unit.sp
         .then(if (onLongClick == null) Modifier.clickable(role = Role.Button, onClick = onClick)
             else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Toggle caps lock",
                 onLongClick = onLongClick, onClick = onClick))
-        .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
+        .then(if (description == null && state == null) Modifier else Modifier.semantics {
+            description?.let { contentDescription = it }
+            state?.let { stateDescription = it }
+        }),
         contentAlignment = Alignment.Center) {
         Text(label, color = foreground, fontSize = if (label.length > 2) 12.sp else 20.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)

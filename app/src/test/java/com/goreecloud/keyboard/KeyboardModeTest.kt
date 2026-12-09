@@ -76,6 +76,12 @@ class KeyboardModeTest {
     @Test fun deniedEditorAndDisabledConsentStillDoNotRecordModeEvents() {
         val events = mutableMapOf<String, Any?>()
         val storage = object : UsageStorage {
+            private var consent = UsageConsent.OFF
+            override fun readConsent() = consent
+            override fun writeConsent(enabled: Boolean): Boolean {
+                consent = if (enabled) UsageConsent.ON else UsageConsent.OFF
+                return true
+            }
             override fun read(): Map<String, Any?> = events.toMap()
             override fun replace(values: Map<String, Any>): Boolean {
                 events.clear(); events.putAll(values); return true
