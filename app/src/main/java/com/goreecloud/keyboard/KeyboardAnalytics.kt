@@ -19,6 +19,23 @@ internal object KeyboardAnalytics {
             private val prefs: SharedPreferences by lazy {
                 context.applicationContext.getSharedPreferences("keyboard_local_usage_v1", Context.MODE_PRIVATE)
             }
+            private val consent: SharedPreferences by lazy {
+                context.applicationContext.getSharedPreferences("keyboard_local_usage_consent_v1", Context.MODE_PRIVATE)
+            }
+            override fun readConsent(): UsageConsent {
+                val values = consent.all
+                return when {
+                    values.isEmpty() -> UsageConsent.OFF
+                    values.keys == setOf("schema", "enabled") && values["schema"] == 1 &&
+                        values["enabled"] == true -> UsageConsent.ON
+                    else -> UsageConsent.INVALID
+                }
+            }
+            override fun writeConsent(enabled: Boolean): Boolean {
+                val editor = consent.edit().clear()
+                if (enabled) editor.putInt("schema", 1).putBoolean("enabled", true)
+                return editor.commit()
+            }
             override fun read(): Map<String, Any?> = prefs.all.toMap()
             override fun replace(values: Map<String, Any>): Boolean {
                 val editor = prefs.edit().clear()
@@ -51,7 +68,7 @@ internal object KeyboardAnalytics {
             modifier = Modifier.semantics { contentDescription = "Enable local analytics" })
     }
     if (snapshot.storageError) {
-        Text("Analytics blocked in this process. Storage could not be verified. Clear data to retry; persistent deletion is not confirmed until storage succeeds.",
+        Text("Analytics blocked. Consent or stored counts could not be verified. Clear analytics data to retry; deletion is not confirmed until storage succeeds.",
             color = MaterialTheme.colorScheme.error)
     } else if (snapshot.enabled) {
         Text("Since enabling or clearing counts", color = MaterialTheme.colorScheme.onSurfaceVariant)

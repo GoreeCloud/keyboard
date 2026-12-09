@@ -36,6 +36,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         analytics.value = KeyboardAnalytics.ledger(this).snapshot()
+        @Suppress("DEPRECATION")
+        val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "Unknown version"
         setContent {
             KeyboardTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -70,7 +72,7 @@ class MainActivity : ComponentActivity() {
                             onRefresh = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).snapshot() })
                         HorizontalDivider()
                         Text("About", style = MaterialTheme.typography.titleLarge)
-                        Text("0.1.0-dev · MIT\nEnglish (US) · Basic typing\nAdvanced features are not yet implemented.")
+                        Text("$installedVersion · MIT\nEnglish (US) · Basic typing\nAdvanced features are not yet implemented.")
                     }
                 }
             }
