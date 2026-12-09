@@ -41,7 +41,7 @@ case "$*" in
             bad_exit) echo 'OK (1 test)'; exit 1 ;;
             *) echo 'OK (1 test)' ;;
         esac ;;
-    "logcat -d -v raw -s GCKeyboardModeQA:D *:S -t 200")
+    "logcat -d -v raw -s GCKeyboardModeQA:D *:S")
         if [[ "$MOCK_CASE" == trace_unavailable ]]; then echo "untrusted synthetic stderr" >&2; exit 1; fi
         if [[ "$MOCK_CASE" == trace_overflow ]]; then
             for i in {1..80}; do echo "event=APPLIED generation=$i symbols=false case=LOWER"; done
@@ -130,7 +130,9 @@ class EmulatorRunnerTests(unittest.TestCase):
 
     def test_mode_trace_is_strictly_filtered_on_failure(self):
         commands, output = self.exercise("trace_failure", 1, 3, 1, output=True)
-        self.assertEqual(1, sum("logcat -d -v raw -s GCKeyboardModeQA:D" in c for c in commands))
+        trace = [c for c in commands if "logcat -d -v raw -s GCKeyboardModeQA:D" in c]
+        self.assertEqual(1, len(trace))
+        self.assertNotIn(" -t ", trace[0])
         self.assertIn("event=CAPS_REQUEST generation=7 symbols=false case=LOWER", output)
         self.assertIn("event=APPLIED generation=7 symbols=false case=CAPS_LOCK", output)
         self.assertNotIn("unrelated synthetic message", output)

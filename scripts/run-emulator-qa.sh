@@ -58,7 +58,9 @@ if (( rc != 0 )) || ! grep -Fq 'OK (1 test)' "$out" || grep -Eq 'FAILURES!!!|INS
     echo 'Runtime test failed; bounded synthetic mode trace from debug APK:' >&2
     # Accept only the exact closed-vocabulary trace format. Logcat output is
     # untrusted; never forward arbitrary messages or multiline payloads.
-    timeout 10s adb -s "$ANDROID_SERIAL" logcat -d -v raw -s GCKeyboardModeQA:D '*:S' -t 200 2>/dev/null |
+    # Do not select only the final 200 global log records: unrelated teardown
+    # messages can displace earlier mode events before the tag filter runs.
+    timeout 10s adb -s "$ANDROID_SERIAL" logcat -d -v raw -s GCKeyboardModeQA:D '*:S' 2>/dev/null |
         LC_ALL=C grep -Ex 'event=(BEGIN|END|SHIFT_REQUEST|CAPS_REQUEST|SYMBOLS_REQUEST|APPLIED|REJECT) generation=[0-9]{1,19} symbols=(true|false) case=(LOWER|SHIFT|CAPS_LOCK)' |
         tail -64 || true
     echo 'Crash buffer from disposable synthetic emulator:' >&2

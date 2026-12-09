@@ -8,8 +8,7 @@ import android.view.inputmethod.EditorInfo
 internal object ModeDiagnostics {
     private var remaining = 64
     fun allowed(info: EditorInfo?): Boolean =
-        info?.packageName == "com.goreecloud.keyboard.qa" &&
-            (Build.FINGERPRINT.startsWith("generic") || Build.PRODUCT.startsWith("sdk_gphone"))
+        ModeTracePolicy.allowed(info?.packageName, Build.HARDWARE)
 
     fun event(allowed: Boolean, trace: ModeTrace, generation: Long, mode: KeyboardMode) {
         if (!allowed || remaining <= 0) return
