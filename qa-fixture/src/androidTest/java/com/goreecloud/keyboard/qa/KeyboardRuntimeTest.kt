@@ -2,6 +2,7 @@ package com.goreecloud.keyboard.qa
 
 import android.app.UiAutomation
 import android.content.Intent
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
@@ -41,13 +42,23 @@ class KeyboardRuntimeTest {
         }
         return null
     }
+    // UiAutomation maintains a process-local accessibility cache. An IME can
+    // complete a recomposition before the cached virtual nodes are invalidated.
+    // Fetch fresh snapshots for every poll and touch target; never retry input.
+    private fun freshWindows(): List<AccessibilityWindowInfo> {
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        return automation.windows
+    }
+
     private fun find(pkg: String, label: String): AccessibilityNodeInfo? {
-        for (window in automation.windows) {
+        for (window in freshWindows()) {
             if (pkg == product && window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
             match(window.root, pkg, label)?.let { return it }
         }
         // Never resolve a keyboard target from a launcher or another application.
-        return if (pkg == product) null else match(automation.rootInActiveWindow, pkg, label)
+        if (pkg == product) return null
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        return match(automation.rootInActiveWindow, pkg, label)
     }
 
     // Only system-owned window text is included, and only on a disposable synthetic emulator.
@@ -92,7 +103,7 @@ class KeyboardRuntimeTest {
     }
 
     private fun diagnostics(): String = runCatching {
-        automation.windows.joinToString("; ") { window ->
+        freshWindows().joinToString("; ") { window ->
             val root = window.root
             val labels = mutableListOf<String>()
             systemLabels(root, labels)
@@ -137,7 +148,7 @@ class KeyboardRuntimeTest {
         var previous: Rect? = null
         var target: Rect? = null
         await("stable IME key with visible bounds: $label") {
-            val candidate = automation.windows.asSequence()
+            val candidate = freshWindows().asSequence()
                 .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
                 .mapNotNull { window ->
                     val node = match(window.root, product, label) ?: return@mapNotNull null
