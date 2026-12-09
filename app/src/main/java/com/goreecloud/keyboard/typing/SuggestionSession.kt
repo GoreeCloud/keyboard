@@ -22,16 +22,7 @@ internal class SuggestionSession(private val engine: SuggestionEngine = Suggesti
     /** Every editor transition, including restart, must start a new authorization scope. */
     fun begin(inputType: Int, imeOptions: Int, userEnabled: Boolean = false, incognito: Boolean = false) {
         finish()
-        val policy = EditorPolicy.from(inputType, imeOptions)
-        val variation = inputType and InputType.TYPE_MASK_VARIATION
-        // Conservative allowlist: do not analyze addresses, usernames, filters, or unknown variations.
-        val prose = variation in setOf(InputType.TYPE_TEXT_VARIATION_NORMAL,
-            InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE)
-        val editorOwnsSuggestions = inputType and
-            (InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE) != 0
-        permitted = userEnabled && !incognito && policy.layout == Layout.TEXT &&
-            !policy.privateField && prose && !editorOwnsSuggestions &&
-            imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0
+        permitted = allowsSuggestions(inputType, imeOptions, userEnabled, incognito)
     }
 
     /** Call on any text/selection mutation or abandoned preview. */
@@ -61,4 +52,20 @@ internal class SuggestionSession(private val engine: SuggestionEngine = Suggesti
         invalidate()
         return batch.candidates.getOrNull(index)
     }
+}
+
+
+/** Shared fail-closed metadata gate for composition ownership and suggestion requests. */
+internal fun allowsSuggestions(inputType: Int, imeOptions: Int,
+    userEnabled: Boolean = false, incognito: Boolean = false): Boolean {
+    val policy = EditorPolicy.from(inputType, imeOptions)
+    val variation = inputType and InputType.TYPE_MASK_VARIATION
+    // Conservative allowlist: do not analyze addresses, usernames, filters, or unknown variations.
+    val prose = variation in setOf(InputType.TYPE_TEXT_VARIATION_NORMAL,
+        InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE)
+    val editorOwnsSuggestions = inputType and
+        (InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE) != 0
+    return userEnabled && !incognito && policy.layout == Layout.TEXT &&
+        !policy.privateField && prose && !editorOwnsSuggestions &&
+        imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0
 }
