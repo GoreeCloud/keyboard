@@ -26,14 +26,10 @@ import androidx.compose.ui.unit.sp
 @Composable internal fun KeyboardSurface(
     session: Session, onText: (String) -> Unit, onDelete: () -> Unit, onAction: () -> Unit,
     onSettings: () -> Unit, onSwitch: () -> Unit, onHide: () -> Unit,
-    onUsage: (UsageFeature) -> Unit
+    onCharacter: (Char, KeyboardMode) -> Unit,
+    onMode: (KeyboardMode, SessionModeAction) -> Unit,
 ) {
-    var mode by remember(session.generation) { mutableStateOf(KeyboardMode()) }
-    fun applyMode(action: ExplicitModeAction) {
-        val transition = mode.transition(action)
-        mode = transition.mode
-        transition.usage?.let(onUsage)
-    }
+    val mode = session.mode
     val symbols = mode.symbols
     val policy = session.policy
     val compact = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -87,13 +83,12 @@ import androidx.compose.ui.unit.sp
                     if (i == 2 && !symbols) Key(
                         if (mode.letterCase == LetterCase.CAPS_LOCK) "⇪" else "⇧",
                         Modifier.weight(1.4f), height, mode.shiftLabel, true, mode.uppercase,
-                        onLongClick = { applyMode(ExplicitModeAction.CAPS_LOCK) }
-                    ) { mode = mode.toggleShift() }
+                        onLongClick = { onMode(mode, SessionModeAction.CAPS_LOCK) }
+                    ) { onMode(mode, SessionModeAction.SHIFT) }
                     row.forEach { c ->
                         val value = mode.character(c)
                         Key(value, Modifier.weight(1f), height) {
-                            onText(value)
-                            mode = mode.afterCharacter()
+                            onCharacter(c, mode)
                         }
                     }
                     if (i == 2) Key("⌫", Modifier.weight(1.4f), height, "Delete", true, onClick = onDelete)
@@ -103,13 +98,13 @@ import androidx.compose.ui.unit.sp
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Key(if (symbols) "ABC" else "?123", Modifier.weight(1.45f), height,
-                    if (symbols) "Letters" else "Numbers and symbols", true) { applyMode(ExplicitModeAction.SYMBOLS) }
+                    if (symbols) "Letters" else "Numbers and symbols", true) { onMode(mode, SessionModeAction.SYMBOLS) }
                 Key(",", Modifier.weight(.85f), height) { onText(",") }
                 if (!symbols) {
                     val locked = mode.letterCase == LetterCase.CAPS_LOCK
                     Key(if (locked) "CAPS" else "Caps", Modifier.weight(1.35f), height,
                         "Caps lock control", special = true, emphasized = locked,
-                        state = if (locked) "On" else "Off") { applyMode(ExplicitModeAction.CAPS_LOCK) }
+                        state = if (locked) "On" else "Off") { onMode(mode, SessionModeAction.CAPS_LOCK) }
                 }
                 Key("English", Modifier.weight(if (symbols) 4f else 2.65f), height, "Space") { onText(" ") }
                 Key(".", Modifier.weight(.85f), height) { onText(".") }

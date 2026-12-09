@@ -55,7 +55,9 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -r -e class com.goreecloud.keybo
 rc=${PIPESTATUS[0]}
 set -e
 if (( rc != 0 )) || ! grep -Fq 'OK (1 test)' "$out" || grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|Process crashed' "$out"; then
-    echo 'Runtime test failed; crash buffer from disposable synthetic emulator:' >&2
+    echo 'Runtime test failed; bounded synthetic mode trace from debug APK:' >&2
+    adb -s "$ANDROID_SERIAL" logcat -d -s GCKeyboardModeQA:D '*:S' -t 200 | tail -65 || true
+    echo 'Crash buffer from disposable synthetic emulator:' >&2
     adb -s "$ANDROID_SERIAL" logcat -d -b crash -t 100 || true
     adb -s "$ANDROID_SERIAL" shell dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=|mShowingLockscreen=' | head -12 || true
     adb -s "$ANDROID_SERIAL" shell dumpsys activity activities | grep -E 'topResumedActivity=|mResumedActivity=|mLastPausedActivity=' | head -12 || true

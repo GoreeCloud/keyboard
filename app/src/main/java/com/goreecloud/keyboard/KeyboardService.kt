@@ -21,8 +21,6 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 
-internal data class Session(val generation: Long, val policy: EditorPolicy, val active: Boolean, val analyticsAllowed: Boolean = false)
-
 class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val store = ViewModelStore()
@@ -34,6 +32,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private var sequence = 0L
     private val session = mutableStateOf(Session(0, EditorPolicy.from(0, 0), false))
     private var selected = false
+    private var diagnosticAllowed = false
     private var view: ComposeView? = null
 
     override fun onCreate() {
@@ -68,7 +67,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
                         onSettings = { if (valid(s.generation)) openSettings() },
                         onSwitch = { if (valid(s.generation)) getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
                         onHide = { if (valid(s.generation)) requestHideSelf(0) },
-                        onUsage = { feature -> recordUsage(s.generation, feature) })
+                        onCharacter = { c, expected -> insertCharacter(s.generation, expected, c) },
+                        onMode = { expected, action -> changeMode(s.generation, expected, action) })
                 }
             }
         }
@@ -83,9 +83,13 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         val policy = EditorPolicy.from(type, info?.imeOptions ?: 0,
             info?.actionId ?: 0, !info?.actionLabel.isNullOrEmpty())
         val analyticsAllowed = info != null && policy.allowsUsageAnalytics(type)
+        diagnosticAllowed = ModeDiagnostics.allowed(info) && !policy.privateField
         session.value = Session(sequence, policy, info != null, analyticsAllowed)
+        ModeDiagnostics.event(diagnosticAllowed, ModeTrace.BEGIN, sequence, session.value.mode)
     }
     private fun end() {
+        ModeDiagnostics.event(diagnosticAllowed, ModeTrace.END, sequence, session.value.mode)
+        diagnosticAllowed = false
         sequence++
         selected = false
         session.value = Session(sequence, EditorPolicy.from(0, 0), false)
@@ -116,6 +120,42 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private fun recordUsage(generation: Long, feature: UsageFeature) {
         if (!valid(generation) || !session.value.analyticsAllowed || currentInputConnection == null) return
         KeyboardAnalytics.ledger(this).record(feature, permitted = true)
+    }
+    private fun changeMode(generation: Long, expected: KeyboardMode, action: SessionModeAction) {
+        val current = session.value
+        val trace = when (action) {
+            SessionModeAction.SHIFT -> ModeTrace.SHIFT_REQUEST
+            SessionModeAction.CAPS_LOCK -> ModeTrace.CAPS_REQUEST
+            SessionModeAction.SYMBOLS -> ModeTrace.SYMBOLS_REQUEST
+            SessionModeAction.CHARACTER_COMMITTED -> return
+        }
+        ModeDiagnostics.event(diagnosticAllowed, trace, current.generation, current.mode)
+        if (current.mode != expected) {
+            ModeDiagnostics.event(diagnosticAllowed, ModeTrace.REJECT, current.generation, current.mode)
+            return
+        }
+        val change = current.changeMode(generation, action)
+        if (change == null) {
+            ModeDiagnostics.event(diagnosticAllowed, ModeTrace.REJECT, current.generation, current.mode)
+            return
+        }
+        session.value = change.session
+        ModeDiagnostics.event(diagnosticAllowed, ModeTrace.APPLIED, current.generation, change.session.mode)
+        change.usage?.let { recordUsage(generation, it) }
+    }
+    private fun insertCharacter(generation: Long, expected: KeyboardMode, c: Char) {
+        val current = session.value
+        val text = current.characterFor(generation, expected, c) ?: return
+        if (currentInputConnection?.commitText(text, 1) == true) {
+            selected = false
+            // Never mutate a replacement session if the IPC triggered a lifecycle transition.
+            val latest = session.value
+            if (latest == current) {
+                latest.changeMode(generation, SessionModeAction.CHARACTER_COMMITTED)?.let {
+                    session.value = it.session
+                }
+            }
+        }
     }
     private fun insert(generation: Long, text: String) {
         if (!editable(generation)) return
