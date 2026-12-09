@@ -43,3 +43,33 @@ internal fun KeyboardMode.transition(action: ExplicitModeAction): ModeTransition
     }
     return ModeTransition(next, feature)
 }
+
+
+/** The service owns mode for the active editor generation, never the composable. */
+internal data class Session(
+    val generation: Long,
+    val policy: EditorPolicy,
+    val active: Boolean,
+    val analyticsAllowed: Boolean = false,
+    val mode: KeyboardMode = KeyboardMode(),
+)
+
+internal enum class SessionModeAction { SHIFT, CAPS_LOCK, SYMBOLS, CHARACTER_COMMITTED }
+internal data class SessionModeChange(val session: Session, val usage: UsageFeature?)
+
+internal fun Session.changeMode(expectedGeneration: Long, action: SessionModeAction): SessionModeChange? {
+    if (!active || generation != expectedGeneration || policy.layout != Layout.TEXT) return null
+    val transition = when (action) {
+        SessionModeAction.SHIFT -> ModeTransition(mode.toggleShift(), null)
+        SessionModeAction.CAPS_LOCK -> mode.transition(ExplicitModeAction.CAPS_LOCK)
+        SessionModeAction.SYMBOLS -> mode.transition(ExplicitModeAction.SYMBOLS)
+        SessionModeAction.CHARACTER_COMMITTED -> ModeTransition(mode.afterCharacter(), null)
+    }
+    return SessionModeChange(copy(mode = transition.mode),
+        transition.usage.takeIf { analyticsAllowed && !policy.privateField })
+}
+
+/** Reject a delayed tap from a no-longer-current layout or case state. */
+internal fun Session.characterFor(expectedGeneration: Long, expectedMode: KeyboardMode, c: Char): String? =
+    if (active && generation == expectedGeneration && policy.layout == Layout.TEXT && mode == expectedMode)
+        mode.character(c) else null
