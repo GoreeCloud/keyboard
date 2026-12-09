@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.inputmethod.BaseInputConnection
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -78,7 +79,12 @@ class KeyboardRuntimeTest {
         "@#$%&*-+()!\"':;/?.,⇧⌫").map { it.toString() }.toSet() +
         setOf("Settings", "Switch", "Hide", "Shift", "Shift on", "Letters", "Numbers and symbols",
             "ABC", "?123", "English", "Space", "Delete", "Next", "Done", "Enter", "Caps lock on", "Caps lock control", "Caps", "CAPS",
-            "Offline · English", "Private field")
+            "Offline · English", "Private field", "Synthetic Rhythm QA only",
+            "Start Rhythm QA", "Rhythm QA not started", "Rhythm QA move cursor",
+            "Rhythm QA cursor observed", "Rhythm QA denied", "Rhythm QA awaiting acknowledgement",
+            "Rhythm QA preview ready", "Rhythm QA replacement acknowledged",
+            "Rhythm QA replacement denied", "Rhythm QA replacement uncertain",
+            "Rhythm QA input not accepted", "Rhythm QA input not attempted")
 
     private fun imeKeyDiagnostics(root: AccessibilityNodeInfo?): List<String> {
         val result = mutableListOf<String>()
@@ -304,6 +310,47 @@ class KeyboardRuntimeTest {
             textEquals(editor, "QA no-learning editor", "z")
             key("Hide")
             await("IME dismissed") { find(product, "Hide") == null }
+
+            // Explicit debug-only experiment in the marked synthetic editor.
+            field(editor, "QA rhythm editor")
+            visible("Synthetic Rhythm QA only")
+            key("Start Rhythm QA")
+            await("explicit experiment start") {
+                find(product, "Rhythm QA move cursor") != null ||
+                    find(product, "Rhythm QA cursor observed") != null
+            }
+            assertNull("Start control must disappear after admission", find(product, "Start Rhythm QA"))
+            onMain { editor.fields.getValue("QA rhythm editor").setSelection(0) }
+            SystemClock.sleep(350)
+            onMain { editor.fields.getValue("QA rhythm editor").setSelection(1) }
+            visible("Rhythm QA cursor observed")
+            for ((index, letter) in "teh".withIndex()) {
+                key("QA $letter")
+                textEquals(editor, "QA rhythm editor", " " + "teh".take(index + 1))
+                await("owned composing range acknowledged") {
+                    onMain {
+                        val value = editor.fields.getValue("QA rhythm editor").text
+                        BaseInputConnection.getComposingSpanStart(value) == 1 &&
+                            BaseInputConnection.getComposingSpanEnd(value) == index + 2
+                    }
+                }
+                visible("Rhythm QA preview ready")
+            }
+            visible("Use the")
+            textEquals(editor, "QA rhythm editor", " teh")
+            key("Use the")
+            textEquals(editor, "QA rhythm editor", " the")
+            visible("Rhythm QA replacement acknowledged")
+            await("composing span cleared") {
+                onMain { BaseInputConnection.getComposingSpanStart(editor.fields.getValue("QA rhythm editor").text) == -1 }
+            }
+            assertNull("Consumed preview must disappear", find(product, "Use the"))
+            field(editor, "QA password editor")
+            visible("Private field")
+            assertNull("Synthetic panel must not appear in a private field", find(product, "Synthetic Rhythm QA only"))
+            key("Hide")
+            await("IME dismissed after experiment") { find(product, "Hide") == null }
+
         } finally {
             activeFixture = null
             activity?.let { editor -> onMain { editor.finish() } }

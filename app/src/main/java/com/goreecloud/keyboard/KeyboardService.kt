@@ -1,6 +1,7 @@
 package com.goreecloud.keyboard
 
 import android.content.Intent
+import com.goreecloud.keyboard.typing.SuggestionScope
 import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
 import android.view.View
@@ -35,6 +36,12 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private var selected = false
     private var diagnosticAllowed = false
     private var view: ComposeView? = null
+    private val rhythm = RhythmExperiment {
+        val s = session.value
+        if (s.active && !s.policy.privateField) currentInputConnection?.let {
+            SuggestionScope(it, s.generation)
+        } else null
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -63,7 +70,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             root.setContent {
                 KeyboardTheme {
                     val s = session.value
-                    KeyboardSurface(s, onText = { value -> insert(s.generation, value) },
+                    if (rhythm.eligible) {
+                        rhythm.Panel(s.generation) { if (valid(s.generation)) requestHideSelf(0) }
+                    } else KeyboardSurface(s, onText = { value -> insert(s.generation, value) },
                         onDelete = { delete(s.generation) }, onAction = { action(s.generation) },
                         onSettings = { if (valid(s.generation)) openSettings() },
                         onSwitch = { if (valid(s.generation)) getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
@@ -90,9 +99,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         val analyticsAllowed = info != null && policy.allowsUsageAnalytics(type)
         diagnosticAllowed = ModeDiagnostics.allowed(info) && !policy.privateField
         session.value = Session(sequence, policy, info != null, analyticsAllowed)
+        rhythm.configure(info, sequence)
         ModeDiagnostics.event(diagnosticAllowed, ModeTrace.BEGIN, sequence, session.value.mode)
     }
     private fun end() {
+        rhythm.stop()
         ModeDiagnostics.event(diagnosticAllowed, ModeTrace.END, sequence, session.value.mode)
         diagnosticAllowed = false
         sequence++
@@ -119,14 +130,16 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         selected = newSelStart >= 0 && newSelEnd >= 0 && newSelStart != newSelEnd
+        rhythm.selection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
     }
     private fun valid(generation: Long): Boolean = session.value.active && session.value.generation == generation
-    private fun editable(generation: Long): Boolean = valid(generation) && session.value.policy.layout != Layout.UNSUPPORTED
+    private fun editable(generation: Long): Boolean = !rhythm.eligible && valid(generation) && session.value.policy.layout != Layout.UNSUPPORTED
     private fun recordUsage(generation: Long, feature: UsageFeature) {
         if (!valid(generation) || !session.value.analyticsAllowed || currentInputConnection == null) return
         KeyboardAnalytics.ledger(this).record(feature, permitted = true)
     }
     private fun changeMode(generation: Long, expected: KeyboardMode, action: SessionModeAction) {
+        if (rhythm.eligible) return
         val current = session.value
         val trace = when (action) {
             SessionModeAction.SHIFT -> ModeTrace.SHIFT_REQUEST
@@ -153,6 +166,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         }
     }
     private fun insertCharacter(generation: Long, expected: KeyboardMode, c: Char) {
+        if (rhythm.eligible) return
         val current = session.value
         val text = current.characterFor(generation, expected, c) ?: return
         if (currentInputConnection?.commitText(text, 1) == true) {
