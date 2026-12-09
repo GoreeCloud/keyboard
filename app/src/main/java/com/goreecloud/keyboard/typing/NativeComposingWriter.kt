@@ -22,6 +22,7 @@ internal class NativeComposingWriter(
         class Idle(val cursor: Int) : State
         class Pending(val composition: OwnedComposition, val oldCursor: Int) : State
         class Acknowledged(val composition: OwnedComposition) : State
+        class Ending(val cursor: Int) : State
         object InFlight : State
         object Blocked : State
     }
@@ -90,6 +91,13 @@ internal class NativeComposingWriter(
                         candidatesStart, candidatesEnd)
                 } else block()
             }
+            is State.Ending -> {
+                if (oldStart == before.cursor && oldEnd == before.cursor &&
+                    newStart == before.cursor && newEnd == before.cursor &&
+                    candidatesStart == -1 && candidatesEnd == -1) {
+                    state = State.Idle(before.cursor)
+                } else block()
+            }
             State.InFlight -> block() // Reentrant acknowledgement is ambiguous.
             State.Blocked -> Unit
         }
@@ -116,7 +124,7 @@ internal class NativeComposingWriter(
                 oldCursor = c.end
                 token = c.token + letter
             }
-            is State.Pending, State.InFlight -> return WriteOutcome.BUSY
+            is State.Pending, is State.Ending, State.InFlight -> return WriteOutcome.BUSY
             else -> return WriteOutcome.NOT_ATTEMPTED
         }
         if (start > Int.MAX_VALUE - token.length || revision == Long.MAX_VALUE)
@@ -139,6 +147,33 @@ internal class NativeComposingWriter(
             return WriteOutcome.UNKNOWN
         }
         state = State.Pending(receipt, oldCursor)
+        return WriteOutcome.AWAITING_ACK
+    }
+
+    /**
+     * End only an acknowledged owned span, preserving the exact text already
+     * inserted. No commitText, deletion, or delimiter insertion. Wait for a
+     * matching no-composition callback before admitting another word.
+     */
+    fun endWord(origin: SuggestionScope): WriteOutcome {
+        val live = active() ?: return WriteOutcome.NOT_ATTEMPTED
+        if (!live.matches(origin)) return WriteOutcome.NOT_ATTEMPTED
+        val before = state
+        if (before is State.Pending || before is State.Ending || before === State.InFlight)
+            return WriteOutcome.BUSY
+        if (before !is State.Acknowledged) return WriteOutcome.NOT_ATTEMPTED
+        visible = null
+        coordinator.invalidate()
+        state = State.InFlight
+        val accepted = try {
+            live.connection.finishComposingText()
+        } catch (_: RuntimeException) { false }
+        if (active()?.matches(live) != true) return WriteOutcome.UNKNOWN
+        if (!accepted || state !== State.InFlight) {
+            block()
+            return WriteOutcome.UNKNOWN
+        }
+        state = State.Ending(before.composition.end)
         return WriteOutcome.AWAITING_ACK
     }
 
