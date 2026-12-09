@@ -19,8 +19,10 @@ import androidx.compose.ui.unit.dp
 class MainActivity : ComponentActivity() {
     private val enabled = mutableStateOf(false)
     private val selected = mutableStateOf(false)
+    private val analytics = mutableStateOf(UsageSnapshot())
     private val component get() = ComponentName(this, KeyboardService::class.java)
     private fun refresh() {
+        analytics.value = KeyboardAnalytics.ledger(this).snapshot()
         val manager = getSystemService(InputMethodManager::class.java)
         enabled.value = manager.enabledInputMethodList.any {
             ComponentName(it.packageName, it.serviceName) == component
@@ -33,6 +35,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        analytics.value = KeyboardAnalytics.ledger(this).snapshot()
         setContent {
             KeyboardTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -59,7 +62,12 @@ class MainActivity : ComponentActivity() {
                         TextButton(onClick = { sample = "" }) { Text("Clear sample") }
                         HorizontalDivider()
                         Text("Privacy", style = MaterialTheme.typography.titleLarge)
-                        Text("This baseline has no network permission, learning, clipboard history, microphone access or typing telemetry.")
+                        Text("This build has no network permission, learning, clipboard history, microphone access or raw typing telemetry.")
+                        HorizontalDivider()
+                        AnalyticsPanel(analytics.value,
+                            onEnabled = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
+                            onClear = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).clear() },
+                            onRefresh = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).snapshot() })
                         HorizontalDivider()
                         Text("About", style = MaterialTheme.typography.titleLarge)
                         Text("0.1.0-dev · MIT\nEnglish (US) · Basic typing\nAdvanced features are not yet implemented.")

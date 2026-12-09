@@ -25,7 +25,8 @@ import androidx.compose.ui.unit.sp
 
 @Composable internal fun KeyboardSurface(
     session: Session, onText: (String) -> Unit, onDelete: () -> Unit, onAction: () -> Unit,
-    onSettings: () -> Unit, onSwitch: () -> Unit, onHide: () -> Unit
+    onSettings: () -> Unit, onSwitch: () -> Unit, onHide: () -> Unit,
+    onUsage: (UsageFeature) -> Unit
 ) {
     var mode by remember(session.generation) { mutableStateOf(KeyboardMode()) }
     val symbols = mode.symbols
@@ -84,7 +85,7 @@ import androidx.compose.ui.unit.sp
                     if (i == 2 && !symbols) Key(
                         if (mode.letterCase == LetterCase.CAPS_LOCK) "⇪" else "⇧",
                         Modifier.weight(1.4f), height, mode.shiftLabel, true, mode.uppercase,
-                        onLongClick = { mode = mode.toggleCapsLock() }
+                        onLongClick = { mode = mode.toggleCapsLock(); onUsage(UsageFeature.CAPS_LOCK_CHANGE) }
                     ) { mode = mode.toggleShift() }
                     row.forEach { c ->
                         val value = mode.character(c)
@@ -100,7 +101,7 @@ import androidx.compose.ui.unit.sp
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Key(if (symbols) "ABC" else "?123", Modifier.weight(1.45f), height,
-                    if (symbols) "Letters" else "Numbers and symbols", true) { mode = mode.toggleSymbols() }
+                    if (symbols) "Letters" else "Numbers and symbols", true) { mode = mode.toggleSymbols(); onUsage(UsageFeature.LAYOUT_SWITCH) }
                 Key(",", Modifier.weight(.85f), height) { onText(",") }
                 Key("English", Modifier.weight(4f), height, "Space") { onText(" ") }
                 Key(".", Modifier.weight(.85f), height) { onText(".") }

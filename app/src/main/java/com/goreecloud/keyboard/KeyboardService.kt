@@ -21,7 +21,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 
-internal data class Session(val generation: Long, val policy: EditorPolicy, val active: Boolean)
+internal data class Session(val generation: Long, val policy: EditorPolicy, val active: Boolean, val analyticsAllowed: Boolean = false)
 
 class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -67,7 +67,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
                         onDelete = { delete(s.generation) }, onAction = { action(s.generation) },
                         onSettings = { if (valid(s.generation)) openSettings() },
                         onSwitch = { if (valid(s.generation)) getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
-                        onHide = { if (valid(s.generation)) requestHideSelf(0) })
+                        onHide = { if (valid(s.generation)) requestHideSelf(0) },
+                        onUsage = { feature -> recordUsage(s.generation, feature) })
                 }
             }
         }
@@ -78,8 +79,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         sequence++
         selected = info != null && info.initialSelStart >= 0 && info.initialSelEnd >= 0 &&
             info.initialSelStart != info.initialSelEnd
-        session.value = Session(sequence, EditorPolicy.from(info?.inputType ?: 0, info?.imeOptions ?: 0,
-            info?.actionId ?: 0, !info?.actionLabel.isNullOrEmpty()), info != null)
+        val type = info?.inputType ?: 0
+        val policy = EditorPolicy.from(type, info?.imeOptions ?: 0,
+            info?.actionId ?: 0, !info?.actionLabel.isNullOrEmpty())
+        val analyticsAllowed = info != null && policy.allowsUsageAnalytics(type)
+        session.value = Session(sequence, policy, info != null, analyticsAllowed)
     }
     private fun end() {
         sequence++
@@ -109,6 +113,10 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     }
     private fun valid(generation: Long): Boolean = session.value.active && session.value.generation == generation
     private fun editable(generation: Long): Boolean = valid(generation) && session.value.policy.layout != Layout.UNSUPPORTED
+    private fun recordUsage(generation: Long, feature: UsageFeature) {
+        if (!valid(generation) || !session.value.analyticsAllowed || currentInputConnection == null) return
+        KeyboardAnalytics.ledger(this).record(feature, permitted = true)
+    }
     private fun insert(generation: Long, text: String) {
         if (!editable(generation)) return
         if (currentInputConnection?.commitText(text, 1) == true) selected = false
