@@ -1,0 +1,135 @@
+package com.goreecloud.keyboard
+
+import android.view.inputmethod.EditorInfo
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.goreecloud.keyboard.typing.*
+
+/** Synthetic QA panel only, never a general-purpose typing mode. */
+internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
+    var eligible by mutableStateOf(false)
+        private set
+    private var generation = -1L
+    private var type = 0
+    private var options = 0
+    private var started by mutableStateOf(false)
+    private var terminal by mutableStateOf(false)
+    private var status by mutableStateOf("Rhythm QA not started")
+    private var candidate by mutableStateOf<ComposingEditPlanner.Preview?>(null)
+    private val input by lazy { OrderedCompositionInput({ if (eligible && started) current() else null }) }
+
+    fun configure(info: EditorInfo?, generation: Long) {
+        stop()
+        eligible = ModeDiagnostics.allowed(info) &&
+            info?.privateImeOptions == "com.goreecloud.keyboard.qa.RHYTHM_TEST_V1" &&
+            allowsSuggestions(info.inputType, info.imeOptions, userEnabled = true)
+        if (eligible && info != null) {
+            this.generation = generation
+            type = info.inputType
+            options = info.imeOptions
+        }
+    }
+
+    fun stop() {
+        if (started) input.finish()
+        eligible = false
+        started = false
+        terminal = false
+        candidate = null
+        status = "Rhythm QA not started"
+        generation = -1
+        type = 0
+        options = 0
+    }
+
+    private fun scope(expected: Long): SuggestionScope? =
+        if (eligible && generation == expected) current()?.takeIf { it.generation == expected } else null
+
+    private fun start(expected: Long) {
+        val live = scope(expected) ?: return
+        if (started) return
+        started = true
+        if (input.begin(live, type, options, userEnabled = true).allowed) {
+            status = "Rhythm QA move cursor"
+        } else {
+            status = "Rhythm QA denied"
+            started = false
+        }
+    }
+
+    private fun report(result: OrderedCompositionInput.Result) {
+        status = when (result.status) {
+            OrderedCompositionInput.Status.AWAITING_ACK -> "Rhythm QA awaiting acknowledgement"
+            OrderedCompositionInput.Status.QUEUED -> "Rhythm QA queued"
+            OrderedCompositionInput.Status.BACKPRESSURE -> "Rhythm QA input not accepted"
+            OrderedCompositionInput.Status.NOT_ATTEMPTED -> "Rhythm QA input not attempted"
+            OrderedCompositionInput.Status.UNKNOWN -> "Rhythm QA uncertain edit; cancelled " + result.cancelled
+            OrderedCompositionInput.Status.CANCELLED -> "Rhythm QA cancelled " + result.cancelled
+        }
+    }
+
+    private fun letter(expected: Long, value: Char) {
+        val live = scope(expected) ?: return
+        if (!started || terminal) return
+        candidate = null
+        report(input.letter(live, value))
+    }
+
+    private fun choose(expected: Long, preview: ComposingEditPlanner.Preview, index: Int) {
+        val live = scope(expected) ?: return
+        if (!started || terminal || candidate !== preview) return
+        candidate = null
+        status = when (input.select(live, preview, index)) {
+            CommitResult.APPLIED -> "Rhythm QA replacement acknowledged"
+            CommitResult.STALE_OR_DENIED -> "Rhythm QA replacement denied"
+            CommitResult.EDITOR_REJECTED_OR_UNKNOWN -> "Rhythm QA replacement uncertain"
+        }
+        terminal = true
+        input.finish()
+        // No new authorization within this editor generation.
+    }
+
+    fun selection(oldStart: Int, oldEnd: Int, newStart: Int, newEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int) {
+        if (!started || terminal) return
+        val live = scope(generation) ?: run { stop(); return }
+        val result = input.onSelection(live, oldStart, oldEnd, newStart, newEnd, candidatesStart, candidatesEnd)
+        candidate = input.preview(live)
+        if (result != null) report(result)
+        else if (candidate != null) status = "Rhythm QA preview ready"
+        else if (candidatesStart == -1 && candidatesEnd == -1 && newStart == newEnd && newStart >= 0 &&
+            status == "Rhythm QA move cursor") status = "Rhythm QA cursor observed"
+    }
+
+    @Composable fun Panel(expected: Long, onHide: () -> Unit) {
+        val touchInsets = WindowInsets.navigationBars.union(WindowInsets.mandatorySystemGestures)
+            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        Surface {
+            Column(Modifier.fillMaxWidth().windowInsetsPadding(touchInsets).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Synthetic Rhythm QA only", style = MaterialTheme.typography.titleMedium)
+                Text(status)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!started) Button(onClick = { start(expected) }) { Text("Start Rhythm QA") }
+                    else if (!terminal) {
+                        for (c in listOf('t', 'e', 'h')) {
+                            Button(onClick = { letter(expected, c) }) { Text("QA $c") }
+                        }
+                    }
+                    OutlinedButton(onClick = onHide) { Text("Hide") }
+                }
+                val preview = candidate
+                if (preview != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        preview.candidates.forEachIndexed { index, suggestion ->
+                            OutlinedButton(onClick = { choose(expected, preview, index) },
+                                modifier = Modifier.weight(1f)) { Text("Use " + suggestion.word) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -69,6 +69,11 @@ class QaEditorActivity : Activity() {
         field("QA numeric editor", InputType.TYPE_CLASS_NUMBER, EditorInfo.IME_ACTION_DONE)
         field("QA no-learning editor", InputType.TYPE_CLASS_TEXT,
             EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+        field("QA rhythm editor", InputType.TYPE_CLASS_TEXT, EditorInfo.IME_ACTION_DONE).apply {
+            privateImeOptions = "com.goreecloud.keyboard.qa.RHYTHM_TEST_V1"
+            setText(" ")
+            setSelection(0)
+        }
         setContentView(root)
         root.requestFocus()
     }
