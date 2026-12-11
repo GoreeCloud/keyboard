@@ -6,7 +6,7 @@ import com.goreecloud.keyboard.typing.SuggestionScope
 
 /** No experimental input panel in release builds. */
 @Suppress("UNUSED_PARAMETER")
-internal class RhythmExperiment(current: () -> SuggestionScope?) {
+internal class RhythmExperiment(context: android.content.Context, current: () -> SuggestionScope?) {
     val eligible = false
     fun configure(info: EditorInfo?, generation: Long) = Unit
     fun stop() = Unit

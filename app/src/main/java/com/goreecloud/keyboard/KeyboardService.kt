@@ -36,7 +36,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private var selected = false
     private var diagnosticAllowed = false
     private var view: ComposeView? = null
-    private val rhythm = RhythmExperiment {
+    private val rhythm = RhythmExperiment(this) {
         val s = session.value
         if (s.active && !s.policy.privateField) currentInputConnection?.let {
             SuggestionScope(it, s.generation)

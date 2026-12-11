@@ -111,6 +111,11 @@ internal class OrderedCompositionInput(
     fun idle(origin: SuggestionScope): Boolean =
         current(origin) && queue.isEmpty() && !dispatching && writer.idle(origin)
 
+    fun acknowledged(origin: SuggestionScope): CompositionTarget? {
+        if (!current(origin) || queue.isNotEmpty() || dispatching) return null
+        return writer.acknowledged(origin)
+    }
+
     fun preview(origin: SuggestionScope): ComposingEditPlanner.Preview? {
         if (!current(origin) || queue.isNotEmpty() || dispatching) return null
         return writer.preview()

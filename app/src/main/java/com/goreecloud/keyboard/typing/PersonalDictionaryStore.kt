@@ -13,6 +13,13 @@ internal class PersonalDictionaryStore(context: Context) {
         return try { PersonalDictionaryCodec.decode(clear) } finally { clear.fill(0) }
     }
     fun save(words: Set<String>) = snapshot.save(PersonalDictionaryCodec.encode(words))
+    /** Main-thread caller: reload current state, reject invalid/full, verify readback. */
+    fun addExplicit(word: String): Boolean {
+        val current = load()
+        val next = DictionaryCatalog.add(current, word) ?: return false
+        if (next != current) save(next)
+        return load() == next
+    }
     fun erase() = snapshot.erase()
 }
 internal object PersonalDictionaryCodec {
