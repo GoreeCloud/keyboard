@@ -124,4 +124,22 @@ class ClipboardCollectionTest {
         assertEquals(c.items.map{it.expiresAt},migrated.items.map{it.expiresAt})
         assertTrue(migrated.items.all{it.title.isNotBlank()&&!it.pinned})
     }
+
+    @Test fun accessibleSummaryTracksExactItemAfterReorderingAndColorChange() {
+        val c = ClipboardCollection().add("GC synthetic alpha",now)!!.add("GC synthetic beta",now+1)!!
+        val alpha = c.items.last().id
+        val next = c.move(alpha,-1).color(alpha,ClipColor.PURPLE)
+        assertEquals("Item 1 · Purple\nTitle: GC synthetic alpha\nGC synthetic alpha",
+            clipboardCardSummary(0,next.items.first()))
+        assertEquals("Item 2 · None\nTitle: GC synthetic beta\nGC synthetic beta",
+            clipboardCardSummary(1,next.items.last()))
+    }
+
+    @Test fun accessibleSummaryDistinguishesEditedTitleFromUnchangedPayloadAndPin() {
+        val c = ClipboardCollection().add("GC synthetic sample",now)!!
+        val id = c.items.single().id
+        val pinned = c.rename(id,"Edited title")!!.pin(id,true,now)!!
+        assertEquals("Item 1 · None\nTitle: Edited title\nPinned\nGC synthetic sample",
+            clipboardCardSummary(0,pinned.items.single()))
+    }
 }

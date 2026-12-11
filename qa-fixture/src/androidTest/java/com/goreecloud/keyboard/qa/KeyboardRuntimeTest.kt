@@ -290,17 +290,17 @@ class KeyboardRuntimeTest {
     }
 
     private fun assertItem(label: String, syntheticText: String) {
-        val node = appLocate(syntheticText)
-        var parent: AccessibilityNodeInfo? = node
-        // Find the card that contains the item header and its synthetic payload,
-        // not the entire scroll container containing every item.
-        repeat(4) {
-            if (match(parent, product, label) != null &&
-                match(parent, product, "GC synthetic clipboard " +
-                    (if (syntheticText.endsWith("alpha")) "beta" else "alpha")) == null) return
-            parent = parent?.parent
+        // A semantic card summary binds ordinal, color, title and payload in
+        // one accessible node, including when a tall card crosses the viewport.
+        // Match the exact known synthetic value, not just a color or position.
+        val expected = "$label\nTitle: $syntheticText\n$syntheticText"
+        appLocate(expected)
+        var consecutive = 0
+        await("stable synthetic card identity and metadata: $label") {
+            val node = appNode(expected)
+            consecutive = if (node?.contentDescription?.toString() == expected) consecutive + 1 else 0
+            consecutive >= 2
         }
-        fail("Clipboard item order/color association not verified")
     }
 
     private fun clipboardScenario(editor: QaEditorActivity) {
