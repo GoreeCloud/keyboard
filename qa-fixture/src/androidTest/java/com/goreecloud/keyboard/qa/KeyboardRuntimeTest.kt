@@ -201,24 +201,48 @@ class KeyboardRuntimeTest {
     private fun statusEquals(activity: QaEditorActivity, expected: String) =
         await("fixture status: $expected") { onMain { activity.status.text.toString() == expected } }
 
+    // WindowManager focus and accessibility publication are asynchronous.
+    // Only act on a visible application root that belongs to the focused product.
+    private data class ProductWindow(val root: AccessibilityNodeInfo, val bounds: Rect)
+    private fun appWindow(): ProductWindow? {
+        for (window in freshWindows()) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION || !window.isFocused) continue
+            val root = window.root ?: continue
+            if (root.packageName?.toString() != product || !root.isVisibleToUser) continue
+            val area = Rect().also { window.getBoundsInScreen(it) }
+            if (!area.isEmpty) return ProductWindow(root, area)
+        }
+        // The active root may become available before the interactive window
+        // list. Require the same package, window type, focus and valid bounds.
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        val root = automation.rootInActiveWindow ?: return null
+        if (root.packageName?.toString() != product || !root.isVisibleToUser) return null
+        val window = root.window ?: return null
+        if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION || !window.isFocused) return null
+        val area = Rect().also { window.getBoundsInScreen(it) }
+        return if (area.isEmpty) null else ProductWindow(root, area)
+    }
+
     private fun appNode(label: String): AccessibilityNodeInfo? =
-        freshWindows().asSequence()
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            .mapNotNull { match(it.root, product, label) }.firstOrNull()
+        appWindow()?.let { match(it.root, product, label) }
 
     private fun appFocused(): Boolean = shell("dumpsys window").lineSequence().any {
-        it.contains("mCurrentFocus=") && it.contains("$product/.MainActivity")
-    } || shell("dumpsys window").lineSequence().any {
-        it.contains("mCurrentFocus=") && it.contains("$product/$product.MainActivity")
+        it.contains("mCurrentFocus=") &&
+            (it.contains("$product/.MainActivity") || it.contains("$product/$product.MainActivity"))
     }
 
     private fun appScroll(down: Boolean) {
-        assertTrue("Clipboard window focus changed", appFocused())
-        val area = freshWindows().firstOrNull {
-            it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                it.root?.packageName?.toString() == product
-        }?.let { w -> Rect().also { w.getBoundsInScreen(it) } }
+        var previous: Rect? = null
+        var area: Rect? = null
+        await("stable focused product accessibility window before scroll") {
+            val next = if (appFocused()) appWindow()?.bounds else null
+            val stable = next != null && next == previous
+            previous = next
+            if (stable) area = next
+            stable
+        }
         val r = requireNotNull(area)
+        assertTrue("Product window lost focus before scroll", appFocused())
         val x = r.centerX()
         val high = r.top + (r.height() * 0.75).toInt()
         val low = r.top + (r.height() * 0.30).toInt()
@@ -227,7 +251,9 @@ class KeyboardRuntimeTest {
     }
 
     private fun appLocate(label: String): AccessibilityNodeInfo {
-        await("clipboard activity focused") { appFocused() }
+        await("focused product accessibility tree before locating: $label") {
+            appFocused() && appWindow() != null
+        }
         appNode(label)?.let { return it }
         // Scan the app's own scroll area in both directions, without repeating touches.
         repeat(6) {
@@ -238,15 +264,29 @@ class KeyboardRuntimeTest {
             appScroll(true)
             appNode(label)?.let { return it }
         }
-        fail("Missing clipboard control: $label")
+        fail("Missing product control: $label; ${diagnostics()}")
         error("Unreachable")
     }
 
     private fun appButton(label: String) {
-        val node = appLocate(label)
-        assertTrue("Clipboard control disabled: $label", node.isEnabled)
-        assertTrue("Clipboard window focus changed", appFocused())
-        tap(Rect().also { node.getBoundsInScreen(it) }, label)
+        appLocate(label)
+        var previous: Rect? = null
+        var target: Rect? = null
+        await("stable focused product control: $label") {
+            val window = if (appFocused()) appWindow() else null
+            val node = window?.let { match(it.root, product, label) }
+            val candidate = if (node != null && node.isEnabled) {
+                Rect().also { node.getBoundsInScreen(it) }.takeIf {
+                    !it.isEmpty && window.bounds.contains(it.centerX(), it.centerY())
+                }
+            } else null
+            val stable = candidate != null && candidate == previous
+            previous = candidate
+            if (stable) target = candidate
+            stable
+        }
+        assertTrue("Product window focus changed before touch", appFocused())
+        tap(requireNotNull(target), label)
     }
 
     private fun assertItem(label: String, syntheticText: String) {

@@ -63,4 +63,33 @@ class PackReviewWorkerTest {
         ticket.finish(PackReviewWorker.Outcome.Verified(ApprovedDictionaryPack.verify(bytes())))
         assertSame(PackReviewWorker.Outcome.Abandoned, ticket.outcome())
     }
+
+    @Test fun lateProviderCompletionCannotWinDelayedUiPoll() {
+        var now = 0L
+        val ticket = PackReviewWorker.Ticket { now }
+        val pack = ApprovedDictionaryPack.verify(bytes())
+        now = PackReviewWorker.REVIEW_WAIT_MS * 1_000_000L
+        ticket.finish(PackReviewWorker.Outcome.Verified(pack))
+        assertSame(PackReviewWorker.Outcome.Expired, ticket.outcome())
+    }
+
+    @Test fun verifiedButUndeliveredResultExpiresAtDeadline() {
+        var now = 1L
+        val ticket = PackReviewWorker.Ticket { now }
+        ticket.finish(PackReviewWorker.Outcome.Verified(ApprovedDictionaryPack.verify(bytes())))
+        assertTrue(ticket.outcome() is PackReviewWorker.Outcome.Verified)
+        now += PackReviewWorker.REVIEW_WAIT_MS * 1_000_000L
+        assertSame(PackReviewWorker.Outcome.Expired, ticket.outcome())
+        ticket.abandon()
+        assertSame(PackReviewWorker.Outcome.Abandoned, ticket.outcome())
+    }
+
+    @Test fun pollingExpiresPendingTicketAndRejectsSubsequentCompletion() {
+        var now = 0L
+        val ticket = PackReviewWorker.Ticket { now }
+        now = PackReviewWorker.REVIEW_WAIT_MS * 1_000_000L
+        assertSame(PackReviewWorker.Outcome.Expired, ticket.outcome())
+        ticket.finish(PackReviewWorker.Outcome.Verified(ApprovedDictionaryPack.verify(bytes())))
+        assertSame(PackReviewWorker.Outcome.Expired, ticket.outcome())
+    }
 }

@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import com.goreecloud.keyboard.storage.EncryptedSnapshot
 import kotlinx.coroutines.delay
-import android.os.SystemClock
 
 internal class DictionaryPackStudio(
     private val context: Context,
@@ -74,9 +73,7 @@ internal class DictionaryPackStudio(
         val review = request
         LaunchedEffect(review) {
             if (review != null) {
-                val start = SystemClock.elapsedRealtime()
-                while (request === review && review.outcome() == PackReviewWorker.Outcome.Pending &&
-                    SystemClock.elapsedRealtime() - start < PackReviewWorker.REVIEW_WAIT_MS) delay(100)
+                while (request === review && review.outcome() == PackReviewWorker.Outcome.Pending) delay(100)
                 if (request === review) {
                     val outcome = review.outcome()
                     review.abandon()
@@ -86,7 +83,7 @@ internal class DictionaryPackStudio(
                         candidate = (outcome as? PackReviewWorker.Outcome.Verified)?.pack
                         status = when (outcome) {
                             is PackReviewWorker.Outcome.Verified -> "Reviewed bytes match the approved catalog"
-                            PackReviewWorker.Outcome.Pending -> "Review timed out. Nothing installed. The provider may still be busy."
+                            PackReviewWorker.Outcome.Expired -> "Review timed out. Nothing installed. The provider may still be busy."
                             else -> "File unavailable or not an approved edition. Nothing installed."
                         }
                     }

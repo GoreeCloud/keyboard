@@ -12,13 +12,27 @@ internal class PackReviewWorker {
         data object Pending : Outcome
         data object Abandoned : Outcome
         data object Rejected : Outcome
+        data object Expired : Outcome
         class Verified(val pack: ApprovedDictionaryPack) : Outcome
     }
-    class Ticket internal constructor() {
+    class Ticket internal constructor(private val clock: () -> Long = System::nanoTime) {
+        private val started = clock()
         private val result = AtomicReference<Outcome>(Outcome.Pending)
-        fun outcome(): Outcome = result.get()
+        private fun expired() = clock() - started >= REVIEW_WAIT_MS * 1_000_000L
+
+        // Deadline belongs to the ticket, not to a particular UI composition.
+        // A late provider result must not win a delayed polling race.
+        fun outcome(): Outcome {
+            while (true) {
+                val current = result.get()
+                if (!expired() || (current !== Outcome.Pending && current !is Outcome.Verified)) return current
+                if (result.compareAndSet(current, Outcome.Expired)) return Outcome.Expired
+            }
+        }
         fun abandon() { result.set(Outcome.Abandoned) }
-        internal fun finish(value: Outcome) { result.compareAndSet(Outcome.Pending, value) }
+        internal fun finish(value: Outcome) {
+            result.compareAndSet(Outcome.Pending, if (expired()) Outcome.Expired else value)
+        }
     }
     private val busy = AtomicBoolean(false)
     fun isBusy(): Boolean = busy.get()
