@@ -34,6 +34,8 @@ case "$*" in
         touch "$MOCK_INSTALLED"
         if [[ "$MOCK_CASE" == install_failure ]]; then exit 1; fi
         echo Success ;;
+    'shell am instrument '*EncryptedStorageRuntimeTest*)
+        if [[ "$MOCK_CASE" == storage_failure ]]; then echo 'FAILURES!!!'; else echo 'OK (1 test)'; fi ;;
     'shell am instrument '*)
         case "$MOCK_CASE" in
             failed_test|trace_failure|trace_unavailable|trace_overflow) echo 'FAILURES!!!' ;;
@@ -63,8 +65,8 @@ class EmulatorRunnerTests(unittest.TestCase):
                 path.chmod(0o700)
             log = root / "log"
             log.touch()
-            for name in ("app.apk", "fixture.apk", "test.apk"):
-                if not (missing and name == "test.apk"):
+            for name in ("app.apk", "fixture.apk", "test.apk", "storage.apk"):
+                if not (missing and name == "storage.apk"):
                     (root / name).touch()
             # No inherited ADB_SERVER_SOCKET or shell startup environment.
             # Fake ADB is always first, and any unexpected command fails closed.
@@ -80,7 +82,7 @@ class EmulatorRunnerTests(unittest.TestCase):
                 "LC_ALL": "C",
             }
             result = subprocess.run(
-                ["/bin/bash", str(RUNNER), "app.apk", "fixture.apk", "test.apk"],
+                ["/bin/bash", str(RUNNER), "app.apk", "fixture.apk", "test.apk", "storage.apk"],
                 cwd=root, env=env, capture_output=True, text=True, timeout=30,
             )
             commands = log.read_text(encoding="utf-8").splitlines()
@@ -92,14 +94,14 @@ class EmulatorRunnerTests(unittest.TestCase):
             return (commands, result.stdout + result.stderr) if output else commands
 
     def test_healthy(self):
-        commands = self.exercise("healthy", 0, 3, 1)
+        commands = self.exercise("healthy", 0, 4, 2)
         self.assertFalse(any(" logcat " in c for c in commands))
 
     def test_preinstall_anr(self):
         self.exercise("anr", 1, 0, 0)
 
     def test_postinstall_anr(self):
-        self.exercise("after_install", 1, 3, 0)
+        self.exercise("after_install", 1, 4, 0)
 
     def test_unprovisioned(self):
         self.exercise("unprovisioned", 1, 0, 0)
@@ -119,17 +121,20 @@ class EmulatorRunnerTests(unittest.TestCase):
     def test_install_failure(self):
         self.exercise("install_failure", 1, 1, 0)
 
+    def test_storage_failure_prevents_ui_test(self):
+        self.exercise("storage_failure", 1, 4, 1)
+
     def test_instrumentation_failure(self):
-        self.exercise("failed_test", 1, 3, 1)
+        self.exercise("failed_test", 1, 4, 2)
 
     def test_success_marker_with_crash_fails(self):
-        self.exercise("false_success", 1, 3, 1)
+        self.exercise("false_success", 1, 4, 2)
 
     def test_success_marker_with_nonzero_exit_fails(self):
-        self.exercise("bad_exit", 1, 3, 1)
+        self.exercise("bad_exit", 1, 4, 2)
 
     def test_mode_trace_is_strictly_filtered_on_failure(self):
-        commands, output = self.exercise("trace_failure", 1, 3, 1, output=True)
+        commands, output = self.exercise("trace_failure", 1, 4, 2, output=True)
         trace = [c for c in commands if "logcat -d -v raw -s GCKeyboardModeQA:D" in c]
         self.assertEqual(1, len(trace))
         self.assertNotIn(" -t ", trace[0])
@@ -142,13 +147,13 @@ class EmulatorRunnerTests(unittest.TestCase):
         self.assertNotIn("event=UNKNOWN", output)
 
     def test_missing_mode_trace_does_not_mask_test_failure(self):
-        commands, output = self.exercise("trace_unavailable", 1, 3, 1, output=True)
+        commands, output = self.exercise("trace_unavailable", 1, 4, 2, output=True)
         self.assertTrue(any("GCKeyboardModeQA:D" in c for c in commands))
         self.assertIn("Runtime test failed", output)
         self.assertNotIn("untrusted synthetic stderr", output)
 
     def test_mode_trace_output_is_bounded(self):
-        _, output = self.exercise("trace_overflow", 1, 3, 1, output=True)
+        _, output = self.exercise("trace_overflow", 1, 4, 2, output=True)
         events = [line for line in output.splitlines() if line.startswith("event=")]
         self.assertEqual(64, len(events))
         self.assertTrue(events[0].startswith("event=APPLIED generation=17 "))

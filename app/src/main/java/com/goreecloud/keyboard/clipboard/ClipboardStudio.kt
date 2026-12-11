@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -187,10 +189,18 @@ internal class ClipboardStudio(private val context: Context, private val foregro
                         OutlinedCard {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Box(Modifier.fillMaxWidth().height(4.dp).background(swatch(clip.color)))
-                                Text("Item ${index + 1} · $label", style = MaterialTheme.typography.labelMedium)
-                                Text("Title: ${clip.title}", style = MaterialTheme.typography.titleSmall)
-                                if (clip.pinned) Text("Pinned", style = MaterialTheme.typography.labelSmall)
-                                Text(clip.text, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                                // One coherent accessibility summary links the visible
+                                // ordinal, color, title and payload. Actions remain separate
+                                // focusable controls; no dependence on virtual parent depth.
+                                val summary = clipboardCardSummary(index, clip)
+                                Column(Modifier.fillMaxWidth().clearAndSetSemantics {
+                                    contentDescription = summary
+                                }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Item ${index + 1} · $label", style = MaterialTheme.typography.labelMedium)
+                                    Text("Title: ${clip.title}", style = MaterialTheme.typography.titleSmall)
+                                    if (clip.pinned) Text("Pinned", style = MaterialTheme.typography.labelSmall)
+                                    Text(clip.text, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                                }
                                 TextButton(onClick = { draft = clip.title; editing = !editing }) { Text("Edit title") }
                                 if (editing) {
                                     OutlinedTextField(draft, { draft = it.take(ClipboardCollection.MAX_TITLE) },

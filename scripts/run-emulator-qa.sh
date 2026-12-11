@@ -7,7 +7,8 @@ export ANDROID_SERIAL
 product_apk="${1:-app/build/outputs/apk/debug/app-debug.apk}"
 fixture_apk="${2:-qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk}"
 test_apk="${3:-qa-fixture/build/outputs/apk/androidTest/debug/qa-fixture-debug-androidTest.apk}"
-[[ -f "$product_apk" && -f "$fixture_apk" && -f "$test_apk" ]] || { echo 'Missing QA APKs'; exit 1; }
+storage_apk="${4:-app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk}"
+[[ -f "$product_apk" && -f "$fixture_apk" && -f "$test_apk" && -f "$storage_apk" ]] || { echo 'Missing QA APKs'; exit 1; }
 # Boot-complete alone is not evidence that the foreground is usable.
 # Read-only checks are bounded; do not dismiss ANRs or retry failed input.
 shell() { timeout 10s adb -s "$ANDROID_SERIAL" shell "$@"; }
@@ -46,10 +47,21 @@ wait_foreground
 adb -s "$ANDROID_SERIAL" install -t "$product_apk"
 adb -s "$ANDROID_SERIAL" install -t "$fixture_apk"
 adb -s "$ANDROID_SERIAL" install -t "$test_apk"
+adb -s "$ANDROID_SERIAL" install -t "$storage_apk"
 # Installation can cause resource pressure; verify foreground again before instrumentation.
 wait_foreground
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
+# Storage qualification is independent and mandatory before the UI test.
+set +e
+timeout 120s adb -s "$ANDROID_SERIAL" shell am instrument -w -r -e class com.goreecloud.keyboard.storage.EncryptedStorageRuntimeTest com.goreecloud.keyboard.test/androidx.test.runner.AndroidJUnitRunner | tee "$out"
+rc=${PIPESTATUS[0]}
+set -e
+if (( rc != 0 )) || ! grep -Fxq 'OK (1 test)' "$out" || grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|Process crashed' "$out"; then
+    echo 'Encrypted storage runtime test failed' >&2
+    exit 1
+fi
+wait_foreground
 set +e
 adb -s "$ANDROID_SERIAL" shell am instrument -w -r -e class com.goreecloud.keyboard.qa.KeyboardRuntimeTest com.goreecloud.keyboard.qa.test/androidx.test.runner.AndroidJUnitRunner | tee "$out"
 rc=${PIPESTATUS[0]}

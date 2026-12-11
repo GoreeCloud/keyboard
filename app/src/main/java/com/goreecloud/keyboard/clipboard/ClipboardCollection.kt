@@ -115,3 +115,16 @@ internal class ClipboardCollection(items: List<SavedClip> = emptyList()) {
         }
     }
 }
+
+
+/** Accessible card summary, derived from the exact rendered item. Never log it. */
+internal fun clipboardCardSummary(index: Int, clip: SavedClip): String {
+    require(index in 0 until ClipboardCollection.MAX_ITEMS)
+    val label = clip.color.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercaseChar() }
+    return buildString {
+        append("Item ${index + 1} · $label\nTitle: ${clip.title}")
+        if (clip.pinned) append("\nPinned")
+        append('\n')
+        append(clip.text)
+    }
+}
