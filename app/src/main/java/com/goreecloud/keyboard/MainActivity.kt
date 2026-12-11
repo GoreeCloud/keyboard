@@ -23,6 +23,8 @@ import com.goreecloud.keyboard.typing.DomainDictionary
 import com.goreecloud.keyboard.typing.PersonalDictionaryStore
 import com.goreecloud.keyboard.typing.SuggestionEngine
 import com.goreecloud.keyboard.typing.OnlineDictionaryPanel
+import com.goreecloud.keyboard.typing.DictionaryPackStudio
+import com.goreecloud.keyboard.typing.PackCollectionCodec
 
 class MainActivity : ComponentActivity() {
     private val clipboard by lazy { ClipboardStudio(this) { hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) } }
@@ -36,6 +38,12 @@ class MainActivity : ComponentActivity() {
     private val analytics = mutableStateOf(UsageSnapshot())
     private val practice = mutableStateOf("")
     private val preview = mutableStateOf<PracticeSuggestionPreview.Result?>(null)
+    private val packStudio by lazy {
+        DictionaryPackStudio(this, { hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }) {
+            preview.value = null
+            addCandidate = null
+        }
+    }
     private val dictionaryStore by lazy { PersonalDictionaryStore(this) }
     private var personal by mutableStateOf<Set<String>>(emptySet())
     private var domains by mutableStateOf(setOf(DomainDictionary.ENCYCLOPEDIA, DomainDictionary.HOMELAB, DomainDictionary.TECHNOLOGY))
@@ -84,6 +92,7 @@ class MainActivity : ComponentActivity() {
         clearPractice()
         clipboard.close()
         onlineDictionary.close()
+        packStudio.close()
         super.onPause()
     }
     private val component get() = ComponentName(this, KeyboardService::class.java)
@@ -99,7 +108,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); refresh() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) refresh() else { clearPractice(); clipboard.close(); onlineDictionary.close() }
+        if (hasFocus) refresh() else { clearPractice(); clipboard.close(); onlineDictionary.close(); packStudio.close() }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,8 +151,8 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton(onClick = {
                             addCandidate = null
                             preview.value = PracticeSuggestionPreview(SuggestionEngine(
-                                DictionaryCatalog.words(domains, if (dictionaryReady) personal else emptySet()),
-                                prefixOnly = if (dictionaryReady) personal else emptySet()
+                                PackCollectionCodec.vocabulary(domains, if (dictionaryReady) personal else emptySet(), packStudio.activePacks),
+                                prefixOnly = (if (dictionaryReady) personal else emptySet()) + packStudio.activePacks.flatMap { it.words }
                             )).request(practice.value, explicitlyRequested = true)
                         }, enabled = practice.value.isNotEmpty()) {
                             Text("Preview word suggestions")
@@ -160,6 +169,7 @@ class MainActivity : ComponentActivity() {
                                 Text(domain.label)
                             }
                         }
+                        packStudio.Panel()
                         onlineDictionary.Panel()
                         Text("Personal dictionary", style = MaterialTheme.typography.titleMedium)
                         Text("Explicitly saved words only. No automatic learning or sync.")
