@@ -5,7 +5,7 @@ log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 for attempt in 1 2 3; do
     set +e
-    ./gradlew --no-daemon --console=plain :app:assembleDebug :qa-fixture:assembleDebug :qa-fixture:assembleDebugAndroidTest :qa-fixture:lintDebug :app:testDebugUnitTest :app:lintDebug 2>&1 | tee "$log"
+    ./gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest :qa-fixture:assembleDebug :qa-fixture:assembleDebugAndroidTest :qa-fixture:lintDebug :app:testDebugUnitTest :app:lintDebug 2>&1 | tee "$log"
     rc=${PIPESTATUS[0]}
     set -e
     if (( rc == 0 )); then exit 0; fi

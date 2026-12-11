@@ -36,10 +36,11 @@ jobs:
         run: |
           mkdir qa-apks
           cp app/build/outputs/apk/debug/app-debug.apk qa-apks/
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk qa-apks/
           cp qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk qa-apks/
           cp qa-fixture/build/outputs/apk/androidTest/debug/qa-fixture-debug-androidTest.apk qa-apks/
           cd qa-apks
-          sha256sum app-debug.apk qa-fixture-debug.apk qa-fixture-debug-androidTest.apk > SHA256SUMS
+          sha256sum app-debug.apk qa-fixture-debug.apk qa-fixture-debug-androidTest.apk app-debug-androidTest.apk > SHA256SUMS
       - name: Upload same-run QA APKs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -83,4 +84,4 @@ jobs:
           cores: 2
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
-          script: bash scripts/run-emulator-qa.sh qa-apks/app-debug.apk qa-apks/qa-fixture-debug.apk qa-apks/qa-fixture-debug-androidTest.apk
+          script: bash scripts/run-emulator-qa.sh qa-apks/app-debug.apk qa-apks/qa-fixture-debug.apk qa-apks/qa-fixture-debug-androidTest.apk qa-apks/app-debug-androidTest.apk

@@ -12,7 +12,9 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "0.1.1-dev"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("dictionary-packs"))
     buildFeatures { compose = true; buildConfig = false }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -30,4 +32,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation:1.9.4")
     implementation("androidx.compose.material3:material3:1.4.0")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
