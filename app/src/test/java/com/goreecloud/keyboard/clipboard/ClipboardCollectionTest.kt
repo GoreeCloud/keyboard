@@ -54,12 +54,74 @@ class ClipboardCollectionTest {
         val b=ClipboardCodec.encode(two())
         assertThrows(Exception::class.java) { ClipboardCodec.decode(b.copyOf(b.size-1)) }
         assertThrows(Exception::class.java) { ClipboardCodec.decode(b+byteArrayOf(0)) }
-        b[3]=2
+        b[3]=3
         assertThrows(Exception::class.java) { ClipboardCodec.decode(b) }
     }
     @Test fun representationsDoNotRevealText() {
         val c=two()
         assertFalse(c.toString().contains("first"))
         assertFalse(c.items.last().toString().contains("first"))
+    }
+
+    @Test fun generatedTitleAndEditedTitleRoundTrip() {
+        val c=ClipboardCollection().add("Long first line with many words and more",now)!!
+        val id=c.items.single().id
+        assertEquals("Long first line with many…",c.items.single().title)
+        val edited=c.rename(id,"My notes")!!
+        assertEquals("My notes",ClipboardCodec.decode(ClipboardCodec.encode(edited)).items.single().title)
+        assertEquals(c.items.single().text,edited.items.single().text)
+        assertNull(c.rename(id," "))
+        assertNull(c.rename(id,"x".repeat(81)))
+    }
+    @Test fun titlesRemainWellFormedAtUnicodeBoundary() {
+        val title=ClipboardCollection.autoTitle("a".repeat(47)+"🌿hello")
+        assertTrue(ClipboardCollection.validTitle(title))
+        assertTrue(title.endsWith("…"))
+        assertEquals("Saved text",ClipboardCollection.autoTitle("\u0001"))
+    }
+    @Test fun pinIsExplicitAndUnpinRestartsExpiry() {
+        val c=two()
+        val id=c.items.first().id
+        val pinned=c.pin(id,true,now)!!
+        val future=now+2*ClipboardCollection.TTL_MS
+        val active=pinned.active(future)
+        assertEquals(listOf(id),active.items.map { it.id })
+        val unpinned=active.pin(id,false,future)!!
+        assertEquals(future+ClipboardCollection.TTL_MS,unpinned.items.single().expiresAt)
+        assertEquals(now,unpinned.items.single().createdAt)
+        assertTrue(unpinned.active(future+ClipboardCollection.TTL_MS).items.isEmpty())
+    }
+    @Test fun sortingFilteringAndViewsDoNotChangeManualOrder() {
+        val c=ClipboardCollection().add("zebra",now)!!.add("a",now+1)!!.add("middle",now+2)!!
+        val z=c.items.last().id
+        val pinned=c.pin(z,true,now+3)!!.color(z,ClipColor.BLUE)
+        assertEquals(listOf("a","middle","zebra"),pinned.visible(ClipView.ALL,ClipSort.TITLE).map{it.text})
+        assertEquals(listOf("zebra","a","middle"),pinned.visible(ClipView.ALL,ClipSort.OLDEST).map{it.text})
+        assertEquals(listOf("a","zebra","middle"),pinned.visible(ClipView.ALL,ClipSort.SHORTEST).map{it.text})
+        assertEquals(listOf("zebra"),pinned.visible(ClipView.PINNED,ClipSort.MANUAL).map{it.text})
+        assertEquals(listOf("middle","a"),pinned.visible(ClipView.RECENT,ClipSort.MANUAL).map{it.text})
+        assertEquals(listOf("zebra"),pinned.visible(ClipView.ALL,ClipSort.COLOR,"ze",ClipColor.BLUE).map{it.text})
+        assertEquals(listOf("middle","a","zebra"),pinned.items.map{it.text})
+    }
+    @Test fun subsetReorderKeepsOtherViewPositions() {
+        val c=ClipboardCollection().add("a",now)!!.add("b",now+1)!!.add("c",now+2)!!
+        val pinned=c.pin(c.items[1].id,true,now+3)!!
+        val moved=pinned.move(c.items[2].id,-1,ClipView.RECENT)
+        assertEquals(listOf("a","b","c"),moved.items.map{it.text})
+        val decoded=ClipboardCodec.decode(ClipboardCodec.encode(moved))
+        assertTrue(decoded.items[1].pinned)
+    }
+    @Test fun legacySnapshotMigratesWithoutLosingContentOrOrder() {
+        val c=two()
+        val bytes=java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(bytes).use { out ->
+            out.writeInt(1); out.writeInt(c.items.size)
+            c.items.forEach { out.writeUTF(it.id); out.writeUTF(it.text); out.writeUTF(it.color.name); out.writeLong(it.expiresAt) }
+        }
+        val migrated=ClipboardCodec.decode(bytes.toByteArray())
+        assertEquals(c.items.map{it.id},migrated.items.map{it.id})
+        assertEquals(c.items.map{it.text},migrated.items.map{it.text})
+        assertEquals(c.items.map{it.expiresAt},migrated.items.map{it.expiresAt})
+        assertTrue(migrated.items.all{it.title.isNotBlank()&&!it.pinned})
     }
 }

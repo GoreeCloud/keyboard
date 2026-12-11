@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -23,6 +25,10 @@ internal class ClipboardStudio(private val context: Context, private val foregro
     private var status by mutableStateOf("")
     private var confirmSave by mutableStateOf(false)
     private var confirmErase by mutableStateOf(false)
+    private var view by mutableStateOf(ClipView.ALL)
+    private var sort by mutableStateOf(ClipSort.MANUAL)
+    private var query by mutableStateOf("")
+    private var filter by mutableStateOf<ClipColor?>(null)
 
     fun close() {
         opened = false
@@ -31,6 +37,10 @@ internal class ClipboardStudio(private val context: Context, private val foregro
         status = ""
         confirmSave = false
         confirmErase = false
+        query = ""
+        filter = null
+        view = ClipView.ALL
+        sort = ClipSort.MANUAL
     }
 
     private fun open() {
@@ -107,7 +117,7 @@ internal class ClipboardStudio(private val context: Context, private val foregro
 
     @Composable fun Panel() {
         Text("Clipboard Studio", style = MaterialTheme.typography.titleLarge)
-        Text("Save selected plain text explicitly. Items expire after 24 hours; no automatic history. Device sync is not available in this offline build.")
+        Text("Save selected plain text explicitly. Recent items expire after 24 hours. Pin to keep until removed; unpin to restart retention. No automatic history. Device sync is not available in this offline build.")
         if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!opened) {
             OutlinedButton(onClick = { open() }) { Text("Open saved clipboard") }
@@ -139,37 +149,74 @@ internal class ClipboardStudio(private val context: Context, private val foregro
                     }
                 }
             }
-            collection.items.forEachIndexed { index, clip ->
-                key(clip.id) {
-                    val label = clip.color.name.lowercase().replaceFirstChar { it.uppercase() }
-                    OutlinedCard {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.size(20.dp).background(swatch(clip.color)))
-                                Text("Item ${index + 1} · $label")
-                            }
-                            Text(clip.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(enabled = index > 0, onClick = { change { it.move(clip.id, -1) } }) { Text("Move item ${index + 1} up") }
-                                TextButton(enabled = index < collection.items.lastIndex, onClick = { change { it.move(clip.id, 1) } }) { Text("Move item ${index + 1} down") }
-                            }
-                            var menu by remember { mutableStateOf(false) }
-                            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ClipView.entries.forEach { v ->
+                    FilterChip(selected = view == v, onClick = { view = v },
+                        label = { Text(v.name.lowercase().replaceFirstChar { it.uppercase() }) })
+                }
+            }
+            var showSort by remember { mutableStateOf(false) }
+            var showColors by remember { mutableStateOf(false) }
+            OutlinedTextField(query, { query = it.take(80) }, Modifier.fillMaxWidth(),
+                label = { Text("Search titles and text") }, singleLine = true)
+            TextButton(onClick = { showSort = !showSort }) { Text("Sort: ${sort.label}") }
+            if (showSort) Column {
+                ClipSort.entries.forEach { option ->
+                    TextButton(onClick = { sort = option; showSort = false }) { Text(option.label) }
+                }
+            }
+            TextButton(onClick = { showColors = !showColors }) { Text("Filter: ${filter?.name?.lowercase() ?: "All colors"}") }
+            if (showColors) Column {
+                TextButton(onClick = { filter = null; showColors = false }) { Text("All colors") }
+                ClipColor.entries.forEach { option ->
+                    TextButton(onClick = { filter = option; showColors = false }) {
+                        Text(option.name.lowercase().replaceFirstChar { it.uppercase() })
+                    }
+                }
+            }
+            val items = collection.visible(view, sort, query, filter)
+            if (items.isEmpty()) Text("No matching items")
+            val manual = sort == ClipSort.MANUAL && query.isBlank() && filter == null
+            ClipboardMasonry {
+                items.forEachIndexed { index, clip ->
+                    key(clip.id) {
+                        val label = clip.color.name.lowercase().replaceFirstChar { it.uppercase() }
+                        var menu by remember { mutableStateOf(false) }
+                        var editing by remember { mutableStateOf(false) }
+                        var draft by remember { mutableStateOf(clip.title) }
+                        OutlinedCard {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(Modifier.fillMaxWidth().height(4.dp).background(swatch(clip.color)))
+                                Text("Item ${index + 1} · $label", style = MaterialTheme.typography.labelMedium)
+                                Text("Title: ${clip.title}", style = MaterialTheme.typography.titleSmall)
+                                if (clip.pinned) Text("Pinned", style = MaterialTheme.typography.labelSmall)
+                                Text(clip.text, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                                TextButton(onClick = { draft = clip.title; editing = !editing }) { Text("Edit title") }
+                                if (editing) {
+                                    OutlinedTextField(draft, { draft = it.take(ClipboardCollection.MAX_TITLE) },
+                                        Modifier.fillMaxWidth(), label = { Text("Item title") }, singleLine = true)
+                                    TextButton(enabled = ClipboardCollection.validTitle(draft.trim()), onClick = {
+                                        change { it.rename(clip.id, draft) }; editing = false
+                                    }) { Text("Save title") }
+                                    TextButton(onClick = { editing = false }) { Text("Cancel title edit") }
+                                }
+                                TextButton(onClick = { change { it.pin(clip.id, !clip.pinned, System.currentTimeMillis()) } }) {
+                                    Text(if (clip.pinned) "Unpin" else "Pin until removed")
+                                }
+                                if (manual) {
+                                    TextButton(enabled = index > 0, onClick = { change { it.move(clip.id, -1, view) } }) { Text("Move item ${index + 1} up") }
+                                    TextButton(enabled = index < items.lastIndex, onClick = { change { it.move(clip.id, 1, view) } }) { Text("Move item ${index + 1} down") }
+                                }
                                 TextButton(onClick = { menu = !menu }) { Text("Item ${index + 1} color: $label") }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(onClick = { copy(clip.id) }) { Text("Copy") }
-                                TextButton(onClick = { change { it.remove(clip.id) } }) { Text("Remove") }
-                            }
-                            if (menu) Column {
-                                ClipColor.entries.forEach { color ->
-                                    TextButton(onClick = { menu = false; change { it.color(clip.id, color) } }) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Box(Modifier.size(16.dp).background(swatch(color)))
+                                if (menu) Column {
+                                    ClipColor.entries.forEach { color ->
+                                        TextButton(onClick = { menu = false; change { it.color(clip.id, color) } }) {
                                             Text(color.name.lowercase().replaceFirstChar { it.uppercase() })
                                         }
                                     }
                                 }
+                                TextButton(onClick = { copy(clip.id) }) { Text("Copy") }
+                                TextButton(onClick = { change { it.remove(clip.id) } }) { Text("Remove") }
                             }
                         }
                     }
@@ -200,5 +247,31 @@ internal class ClipboardStudio(private val context: Context, private val foregro
         ClipColor.GREEN -> Color(0xFF47986C)
         ClipColor.BLUE -> Color(0xFF527FC8)
         ClipColor.PURPLE -> Color(0xFF926AC8)
+    }
+}
+
+
+/** Bounded collection, measured staggered grid within the activity's scroll
+ * container. Shortest-column placement, not equal-height rows. One column at
+ * narrow widths or enlarged text. Source order remains the accessibility order.
+ */
+@Composable private fun ClipboardMasonry(content: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Layout(content = content, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
+        val gap = 8.dp.roundToPx()
+        val columns = if (constraints.maxWidth >= 320.dp.roundToPx() && density.fontScale <= 1.3f) 2 else 1
+        val width = (constraints.maxWidth - gap * (columns - 1)) / columns
+        val heights = IntArray(columns)
+        val placed = measurables.map { measurable ->
+            val child = measurable.measure(Constraints.fixedWidth(width))
+            val column = heights.indices.minBy { heights[it] }
+            val y = heights[column]
+            heights[column] += child.height + gap
+            Triple(child, column * (width + gap), y)
+        }
+        val height = (heights.maxOrNull() ?: 0).let { (it - gap).coerceAtLeast(0) }
+        layout(constraints.maxWidth, height) {
+            placed.forEach { (child, x, y) -> child.placeRelative(x, y) }
+        }
     }
 }

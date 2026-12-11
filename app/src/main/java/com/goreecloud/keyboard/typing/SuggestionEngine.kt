@@ -12,7 +12,8 @@ internal data class Suggestion(val word: String, val kind: SuggestionKind, val d
  * Never reads an editor, applies a correction, learns, persists, or uses a network.
  * Not yet wired to the IME; session policy and application are a separate milestone.
  */
-internal class SuggestionEngine(words: List<String> = EnglishLexicon.words) {
+internal class SuggestionEngine(words: List<String> = EnglishLexicon.words,
+    private val prefixOnly: Set<String> = emptySet()) {
     private data class Entry(val word: String, val priority: Int)
     private val entries: List<Entry>
     private val exact: Set<String>
@@ -45,7 +46,7 @@ internal class SuggestionEngine(words: List<String> = EnglishLexicon.words) {
         if (completions.size == MAX_RESULTS || lowercase in exact || token.length < 3) return completions
         val maxDistance = if (token.length >= 6) 2 else 1
         val corrections = entries.asSequence()
-            .filter { !it.word.startsWith(lowercase) && abs(it.word.length - lowercase.length) <= maxDistance }
+            .filter { it.word !in prefixOnly && !it.word.startsWith(lowercase) && abs(it.word.length - lowercase.length) <= maxDistance }
             .map { it to editDistance(lowercase, it.word) }
             .filter { (_, distance) -> distance in 1..maxDistance }
             .sortedWith(compareBy<Pair<Entry, Int>> { it.second }.thenBy { it.first.priority })
