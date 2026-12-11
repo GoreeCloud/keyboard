@@ -75,6 +75,13 @@ internal class LiveSuggestionCoordinator(
         }
     }
 
+    /** Only a current acknowledged owned composition, never a guessed token. */
+    fun acknowledged(origin: SuggestionScope): CompositionTarget? {
+        val live = activeScope() ?: return null
+        if (!live.matches(origin)) return null
+        return tracker.target(live.connection, live.generation)
+    }
+
     fun preview(): ComposingEditPlanner.Preview? {
         visible = null
         if (activeScope() == null) return null

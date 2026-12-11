@@ -215,6 +215,13 @@ internal class NativeComposingWriter(
     fun idle(origin: SuggestionScope): Boolean =
         active()?.matches(origin) == true && state is State.Idle
 
+    fun acknowledged(origin: SuggestionScope): CompositionTarget? {
+        val live = active() ?: return null
+        val owned = (state as? State.Acknowledged)?.composition ?: return null
+        if (!live.matches(origin)) return null
+        return coordinator.acknowledged(live)?.takeIf { it.composition.matches(owned) }
+    }
+
     fun preview(): ComposingEditPlanner.Preview? {
         visible = null
         if (active() == null || state !is State.Acknowledged) return null

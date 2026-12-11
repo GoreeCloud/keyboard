@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 import com.goreecloud.keyboard.typing.*
 
 /** Synthetic QA panel only, never a general-purpose typing mode. */
-internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
+internal class RhythmExperiment(context: android.content.Context, private val current: () -> SuggestionScope?) {
     var eligible by mutableStateOf(false)
         private set
     private var generation = -1L
@@ -22,6 +22,41 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
     private var status by mutableStateOf("Rhythm QA not started")
     private var candidate by mutableStateOf<ComposingEditPlanner.Preview?>(null)
     private val input by lazy { OrderedCompositionInput({ if (eligible && started) current() else null }) }
+    private val dictionary by lazy { PersonalDictionaryStore(context.applicationContext) }
+    private val admission by lazy {
+        PersonalWordAdmission(currentTarget = {
+            if (!started || terminal || ending || separating) null
+            else scope(generation)?.let { input.acknowledged(it) }
+        }, persist = { dictionary.addExplicit(it) })
+    }
+    private var wordOffer by mutableStateOf<PersonalWordAdmission.Offer?>(null)
+    private var canAdd by mutableStateOf(false)
+    private var wordStatus by mutableStateOf("")
+
+    private fun clearOffer() {
+        wordOffer = null
+        canAdd = false
+        wordStatus = ""
+        admission.clear()
+    }
+
+    private fun requestWord(expected: Long) {
+        if (scope(expected) == null || !canAdd) return
+        wordOffer = admission.request(explicit = true)
+        if (wordOffer == null) wordStatus = "QA word not available"
+    }
+
+    private fun confirmWord(expected: Long, offer: PersonalWordAdmission.Offer) {
+        if (scope(expected) == null || wordOffer !== offer) return
+        wordOffer = null
+        canAdd = false
+        wordStatus = when (admission.confirm(offer, explicit = true)) {
+            PersonalWordAdmission.Result.SAVED -> "QA personal word saved"
+            PersonalWordAdmission.Result.STALE_OR_DENIED -> "QA word denied"
+            PersonalWordAdmission.Result.NOT_SAVED_OR_UNKNOWN -> "QA word save not verified"
+        }
+    }
+
 
     fun configure(info: EditorInfo?, generation: Long) {
         stop()
@@ -36,6 +71,7 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
     }
 
     fun stop() {
+        clearOffer()
         if (started) input.finish()
         eligible = false
         started = false
@@ -78,6 +114,7 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
     private fun letter(expected: Long, value: Char) {
         val live = scope(expected) ?: return
         if (!started || terminal || ending || separating) return
+        clearOffer()
         candidate = null
         report(input.letter(live, value))
     }
@@ -85,6 +122,7 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
     private fun endWord(expected: Long) {
         val live = scope(expected) ?: return
         if (!started || terminal || ending || separating || candidate == null) return
+        clearOffer()
         candidate = null
         ending = true
         val result = input.endWord(live)
@@ -99,6 +137,7 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
     private fun space(expected: Long) {
         val live = scope(expected) ?: return
         if (!started || terminal || ending || separating || !input.idle(live)) return
+        clearOffer()
         candidate = null
         separating = true
         val result = input.delimiter(live, ' ')
@@ -115,6 +154,7 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
     private fun burst(expected: Long) {
         val live = scope(expected) ?: return
         if (!started || terminal || ending || separating || !input.idle(live)) return
+        clearOffer()
         candidate = null
         for (c in "teh") {
             val result = input.letter(live, c)
@@ -131,6 +171,7 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
     private fun choose(expected: Long, preview: ComposingEditPlanner.Preview, index: Int) {
         val live = scope(expected) ?: return
         if (!started || terminal || ending || separating || candidate !== preview) return
+        clearOffer()
         candidate = null
         status = when (input.select(live, preview, index)) {
             CommitResult.APPLIED -> "Rhythm QA replacement acknowledged"
@@ -148,6 +189,12 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
         val live = scope(generation) ?: run { stop(); return }
         val result = input.onSelection(live, oldStart, oldEnd, newStart, newEnd, candidatesStart, candidatesEnd)
         candidate = input.preview(live)
+        val acknowledged = input.acknowledged(live)
+        val offer = wordOffer
+        if (offer != null && (acknowledged == null || !offer.target.matches(acknowledged))) {
+            clearOffer()
+        }
+        canAdd = acknowledged != null && !ending && !separating && wordStatus != "QA personal word saved"
         if (result != null) report(result)
         else if (ending && input.idle(live)) {
             ending = false
@@ -187,6 +234,17 @@ internal class RhythmExperiment(private val current: () -> SuggestionScope?) {
                 if (started && !terminal && !ending && !separating && status == "Rhythm QA space inserted") {
                     OutlinedButton(onClick = { burst(expected) }) { Text("QA burst") }
                 }
+                if (canAdd && wordOffer == null) {
+                    TextButton(onClick = { requestWord(expected) }) { Text("QA Add word") }
+                }
+                wordOffer?.let { offer ->
+                    Text("Save synthetic word: " + offer.word)
+                    Row {
+                        TextButton(onClick = { confirmWord(expected, offer) }) { Text("QA Confirm word") }
+                        TextButton(onClick = { clearOffer() }) { Text("QA Cancel word") }
+                    }
+                }
+                if (wordStatus.isNotEmpty()) Text(wordStatus)
                 val preview = candidate
                 if (preview != null) {
                     OutlinedButton(onClick = { endWord(expected) }) { Text("QA finish word") }

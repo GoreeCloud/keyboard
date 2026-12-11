@@ -86,7 +86,8 @@ class KeyboardRuntimeTest {
             "Rhythm QA replacement denied", "Rhythm QA replacement uncertain",
             "Rhythm QA input not accepted", "Rhythm QA input not attempted",
             "QA finish word", "QA burst", "Rhythm QA word ended", "Rhythm QA queued",
-            "QA space", "Rhythm QA space inserted")
+            "QA space", "Rhythm QA space inserted", "QA Add word", "QA Confirm word",
+            "QA Cancel word", "QA personal word saved", "QA word denied", "QA word save not verified")
 
     private fun imeKeyDiagnostics(root: AccessibilityNodeInfo?): List<String> {
         val result = mutableListOf<String>()
@@ -310,6 +311,20 @@ class KeyboardRuntimeTest {
         assertItem("Item 2 · None", "GC synthetic clipboard beta")
         appButton("Clear all saved items")
         appButton("Delete all")
+        appButton("Open personal dictionary")
+        val saved = appLocate("teh")
+        var parent: AccessibilityNodeInfo? = saved
+        var remove: AccessibilityNodeInfo? = null
+        repeat(3) {
+            if (remove == null) {
+                remove = match(parent, product, "Remove word")
+                parent = parent?.parent
+            }
+        }
+        val removeWord = requireNotNull(remove) { "Synthetic personal word remove control unavailable" }
+        tap(Rect().also { removeWord.getBoundsInScreen(it) }, "Remove synthetic personal word")
+        await("dictionary removal reflected") { appNode("teh") == null }
+        println("QA checkpoint: acknowledged personal word persisted and explicitly removed")
         leave()
         onMain { manager.clearPrimaryClip() }
         println("QA checkpoint: clipboard encrypted collection, reorder, color and sensitive rejection")
@@ -455,6 +470,14 @@ class KeyboardRuntimeTest {
             }
             visible("Use the")
             textEquals(editor, "QA rhythm editor", " teh")
+            // Explicit dictionary action on the first acknowledged synthetic word.
+            // No correction, text change, or automatic learning is permitted.
+            key("QA Add word")
+            visible("Save synthetic word: teh")
+            key("QA Confirm word")
+            visible("QA personal word saved")
+            textEquals(editor, "QA rhythm editor", " teh")
+            assertNull("Confirmed word offer must be consumed", find(product, "QA Confirm word"))
             key("QA finish word")
             visible("Rhythm QA word ended")
             textEquals(editor, "QA rhythm editor", " teh")
@@ -497,6 +520,7 @@ class KeyboardRuntimeTest {
             field(editor, "QA password editor")
             visible("Private field")
             assertNull("Synthetic panel must not appear in a private field", find(product, "Synthetic Rhythm QA only"))
+            assertNull("Private field must not expose Add word", find(product, "QA Add word"))
             key("Hide")
             await("IME dismissed after experiment") { find(product, "Hide") == null }
             clipboardScenario(editor)
