@@ -9,9 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import com.goreecloud.keyboard.storage.EncryptedSnapshot
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.delay
+import android.os.SystemClock
 
 internal class DictionaryPackStudio(
     private val context: Context,
@@ -23,11 +22,10 @@ internal class DictionaryPackStudio(
     private var installed by mutableStateOf<List<ApprovedDictionaryPack>>(emptyList())
     private var selected by mutableStateOf<Uri?>(null)
     private var candidate by mutableStateOf<ApprovedDictionaryPack?>(null)
-    private class Review(val uri: Uri)
-    private var request by mutableStateOf<Review?>(null)
-    private val reading = AtomicBoolean(false)
+    private var request by mutableStateOf<PackReviewWorker.Ticket?>(null)
+    private var resetRequested by mutableStateOf(false)
     private var status by mutableStateOf("")
-    private var picking = false
+    private var picking by mutableStateOf(false)
 
     val activePacks: List<ApprovedDictionaryPack> get() = if (opened) installed else emptyList()
 
@@ -38,7 +36,7 @@ internal class DictionaryPackStudio(
 
     fun close() {
         opened = false; installed = emptyList(); selected = null
-        candidate = null; request = null; status = ""
+        candidate = null; request?.abandon(); request = null; status = ""; resetRequested = false
         changed()
     }
 
@@ -76,23 +74,21 @@ internal class DictionaryPackStudio(
         val review = request
         LaunchedEffect(review) {
             if (review != null) {
-                val result = withContext(Dispatchers.IO) {
-                    if (!reading.compareAndSet(false, true)) null
-                    else try {
-                        val data = context.contentResolver.openInputStream(review.uri)?.use {
-                            ApprovedDictionaryPack.read(it)
-                        } ?: error("Unavailable file")
-                        ApprovedDictionaryPack.verify(data)
-                    } catch (_: Exception) { null }
-                    finally { reading.set(false) }
-                }
+                val start = SystemClock.elapsedRealtime()
+                while (request === review && review.outcome() == PackReviewWorker.Outcome.Pending &&
+                    SystemClock.elapsedRealtime() - start < PackReviewWorker.REVIEW_WAIT_MS) delay(100)
                 if (request === review) {
+                    val outcome = review.outcome()
+                    review.abandon()
                     request = null
                     selected = null
                     if (foreground()) {
-                        candidate = result
-                        status = if (result == null) "File unavailable or not an approved edition. Nothing installed."
-                            else "Reviewed bytes match the approved catalog"
+                        candidate = (outcome as? PackReviewWorker.Outcome.Verified)?.pack
+                        status = when (outcome) {
+                            is PackReviewWorker.Outcome.Verified -> "Reviewed bytes match the approved catalog"
+                            PackReviewWorker.Outcome.Pending -> "Review timed out. Nothing installed. The provider may still be busy."
+                            else -> "File unavailable or not an approved edition. Nothing installed."
+                        }
                     }
                 }
             }
@@ -111,7 +107,7 @@ internal class DictionaryPackStudio(
             if (installed.isEmpty()) Text("No installed packs")
             TextButton(onClick = { close() }) { Text("Close dictionary packs") }
         }
-        OutlinedButton(enabled = request == null, onClick = {
+        OutlinedButton(enabled = request == null && !picking, onClick = {
             if (foreground()) {
                 selected = null; candidate = null; status = ""
                 picking = true
@@ -123,11 +119,26 @@ internal class DictionaryPackStudio(
             OutlinedButton(enabled = request == null, onClick = {
                 if (foreground()) {
                     if (!opened) open()
-                    if (opened) selected?.let { request = Review(it); candidate = null }
+                    if (opened) selected?.let { uri ->
+                        val resolver = context.applicationContext.contentResolver
+                        val ticket = PackReviewWorker.shared.start {
+                            resolver.openInputStream(uri)?.use { ApprovedDictionaryPack.read(it) }
+                                ?: error("Unavailable file")
+                        }
+                        candidate = null
+                        if (ticket == null) status = "Previous document provider still busy. Nothing installed."
+                        else { request = ticket; status = "" }
+                    }
                 }
             }) { Text("Verify selected pack") }
         }
-        if (request != null) Text("Checking approved edition")
+        if (request != null) {
+            Text("Checking approved edition")
+            TextButton(onClick = {
+                request?.abandon(); request = null; selected = null; candidate = null
+                status = "Review cancelled. Nothing installed."
+            }) { Text("Cancel pack review") }
+        }
         candidate?.let { pack ->
             Text("${pack.edition.label} · English · ${pack.words.size} words · MIT · version ${pack.edition.version}")
             Text("Publisher: GoreeCloud · exact reviewed SHA-256 matched")
@@ -137,6 +148,25 @@ internal class DictionaryPackStudio(
                 }
             }) { Text("Install verified dictionary pack") }
             TextButton(onClick = { candidate = null; status = "" }) { Text("Cancel pack installation") }
+        }
+        TextButton(enabled = request == null && !picking, onClick = { resetRequested = true }) {
+            Text("Reset installed dictionary packs")
+        }
+        if (resetRequested) {
+            Text("Remove all installed packs and their local encryption key? Personal words and clipboard items are not affected.")
+            Row {
+                TextButton(onClick = {
+                    resetRequested = false
+                    if (foreground()) try {
+                        store.erase()
+                        close()
+                        status = "Installed packs cleared"
+                    } catch (_: Exception) {
+                        close(); status = "Reset not verified; reopen to check."
+                    }
+                }) { Text("Confirm pack reset") }
+                TextButton(onClick = { resetRequested = false }) { Text("Cancel reset") }
+            }
         }
         if (status.isNotEmpty()) Text(status)
     }
