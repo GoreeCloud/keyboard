@@ -22,9 +22,15 @@ import com.goreecloud.keyboard.typing.DictionaryCatalog
 import com.goreecloud.keyboard.typing.DomainDictionary
 import com.goreecloud.keyboard.typing.PersonalDictionaryStore
 import com.goreecloud.keyboard.typing.SuggestionEngine
+import com.goreecloud.keyboard.typing.OnlineDictionaryPanel
 
 class MainActivity : ComponentActivity() {
     private val clipboard by lazy { ClipboardStudio(this) { hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) } }
+    private val onlineDictionary by lazy {
+        OnlineDictionaryPanel(this) {
+            hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+    }
     private val enabled = mutableStateOf(false)
     private val selected = mutableStateOf(false)
     private val analytics = mutableStateOf(UsageSnapshot())
@@ -77,6 +83,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         clearPractice()
         clipboard.close()
+        onlineDictionary.close()
         super.onPause()
     }
     private val component get() = ComponentName(this, KeyboardService::class.java)
@@ -92,7 +99,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); refresh() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) refresh() else { clearPractice(); clipboard.close() }
+        if (hasFocus) refresh() else { clearPractice(); clipboard.close(); onlineDictionary.close() }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -153,6 +160,7 @@ class MainActivity : ComponentActivity() {
                                 Text(domain.label)
                             }
                         }
+                        onlineDictionary.Panel()
                         Text("Personal dictionary", style = MaterialTheme.typography.titleMedium)
                         Text("Explicitly saved words only. No automatic learning or sync.")
                         if (!dictionaryReady) OutlinedButton(onClick = { dictionaryOpen() }) { Text("Open personal dictionary") }
@@ -220,7 +228,7 @@ class MainActivity : ComponentActivity() {
                         }
                         HorizontalDivider()
                         Text("Privacy", style = MaterialTheme.typography.titleLarge)
-                        Text("This build has no network permission, automatic clipboard history, automatic learning, microphone access or raw typing telemetry.")
+                        Text("This build has no network permission, automatic clipboard history, automatic learning, microphone access or raw typing telemetry. Optional confirmed online dictionary lookups open an external browser or reference app.")
                         HorizontalDivider()
                         AnalyticsPanel(analytics.value,
                             onEnabled = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
