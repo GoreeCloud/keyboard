@@ -1,0 +1,34 @@
+package com.goreecloud.keyboard.typing
+
+import java.util.Locale
+
+/** Original curated seed terms, not an imported Wikipedia corpus or measured frequencies. */
+internal enum class DomainDictionary(val label: String, val seed: String) {
+    ENCYCLOPEDIA("Wikipedia topics · curated", "wikipedia wikimedia encyclopedia encyclopedia encyclopedic biography geography history astronomy geology archaeology anthropology ecology mythology taxonomy linguistics philosophy mathematics physics chemistry biology biodiversity civilization palaeontology photosynthesis renaissance democracy cartography cosmology evolution"),
+    HOMELAB("Homelabbing", "homelab homelabbing selfhosting proxmox truenas unraid docker podman kubernetes portainer wireguard tailscale pfsense opnsense grafana prometheus nextcloud opencloud jellyfin immich syncthing zfs vlan subnet hypervisor virtualization container reverseproxy firewall router backup snapshots raid nas dns dhcp ingress nginx caddy traefik vaultwarden"),
+    TECHNOLOGY("Technology", "algorithm firmware software hardware android linux kernel kotlin python javascript typescript rust compiler encryption cryptography authentication authorization telemetry database postgres postgresql sqlite redis api sdk oauth webauthn passkey ssh git github repository latency bandwidth accessibility interoperability"),
+    DEVELOPMENT("Software development", "refactor regression reproducibility linting debugging instrumentation middleware serialization deserialization idempotent transaction concurrency asynchronous synchronous coroutine endpoint namespace dependency semver immutable rollback migration checksum"),
+    SCIENCE("Science", "neuron genome isotope quantum thermodynamics entropy ecosystem microscopy spectroscopy catalyst metabolism molecule chromatography electrophoresis epidemiology hypothesis simulation astronomy"),
+    FAMILY("Everyday and family", "appointment groceries household prescription anniversary birthday childcare caregiver homework recipe budget mortgage insurance errands chores laundry vaccination recycling");
+
+    val words get() = seed.split(' ').distinct()
+}
+
+internal object DictionaryCatalog {
+    const val MAX_PERSONAL = 500
+    fun normalize(word: String): String? = word.trim().takeIf {
+        it.length in 1..SuggestionEngine.MAX_TOKEN && it.all { c -> c in 'a'..'z' || c in 'A'..'Z' }
+    }?.lowercase(Locale.ROOT)
+    fun words(domains: Set<DomainDictionary>, personal: Set<String>): List<String> {
+        require(personal.size <= MAX_PERSONAL && personal.all { normalize(it) == it })
+        // Keep exact words protected from fuzzy correction; use curated priority for prefixes.
+        return (personal.sorted() + EnglishLexicon.words + DomainDictionary.entries.filter { it in domains }
+            .flatMap { it.words }).distinct().also { require(it.size <= SuggestionEngine.MAX_WORDS) }
+    }
+    fun add(current: Set<String>, word: String): Set<String>? {
+        val normalized = normalize(word) ?: return null
+        if (normalized in current) return current
+        if (current.size >= MAX_PERSONAL) return null
+        return current + normalized
+    }
+}

@@ -18,6 +18,10 @@ import androidx.compose.ui.unit.dp
 import com.goreecloud.keyboard.clipboard.ClipboardStudio
 import com.goreecloud.keyboard.typing.PracticeSuggestionPreview
 import com.goreecloud.keyboard.typing.SuggestionKind
+import com.goreecloud.keyboard.typing.DictionaryCatalog
+import com.goreecloud.keyboard.typing.DomainDictionary
+import com.goreecloud.keyboard.typing.PersonalDictionaryStore
+import com.goreecloud.keyboard.typing.SuggestionEngine
 
 class MainActivity : ComponentActivity() {
     private val clipboard by lazy { ClipboardStudio(this) { hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) } }
@@ -26,10 +30,49 @@ class MainActivity : ComponentActivity() {
     private val analytics = mutableStateOf(UsageSnapshot())
     private val practice = mutableStateOf("")
     private val preview = mutableStateOf<PracticeSuggestionPreview.Result?>(null)
-    private val practiceEngine by lazy { PracticeSuggestionPreview() }
+    private val dictionaryStore by lazy { PersonalDictionaryStore(this) }
+    private var personal by mutableStateOf<Set<String>>(emptySet())
+    private var domains by mutableStateOf(setOf(DomainDictionary.ENCYCLOPEDIA, DomainDictionary.HOMELAB, DomainDictionary.TECHNOLOGY))
+    private var dictionaryStatus by mutableStateOf("")
+    private var dictionaryReady by mutableStateOf(false)
+    private var addCandidate by mutableStateOf<String?>(null)
+    private var confirmWordClear by mutableStateOf(false)
+    private fun dictionaryOpen() {
+        if (!hasWindowFocus()) return
+        try {
+            personal = dictionaryStore.load()
+            dictionaryReady = true
+            dictionaryStatus = ""
+        } catch (_: Exception) {
+            personal = emptySet()
+            dictionaryReady = false
+            dictionaryStatus = "Personal dictionary unavailable; no data overwritten."
+        }
+    }
+    private fun dictionaryChange(change: (Set<String>) -> Set<String>?) {
+        if (!dictionaryReady || !hasWindowFocus()) return
+        try {
+            val latest = dictionaryStore.load()
+            val next = change(latest)
+            if (next == null) { dictionaryStatus = "Word not saved: invalid or dictionary full."; return }
+            dictionaryStore.save(next)
+            personal = next
+            dictionaryStatus = "Personal dictionary saved locally"
+            preview.value = null
+        } catch (_: Exception) {
+            personal = emptySet()
+            dictionaryReady = false
+            dictionaryStatus = "Personal dictionary unavailable; reopen to verify."
+        }
+    }
     private fun clearPractice() {
         preview.value = null
         practice.value = ""
+        addCandidate = null
+        confirmWordClear = false
+        personal = emptySet()
+        dictionaryReady = false
+        dictionaryStatus = ""
     }
     override fun onPause() {
         clearPractice()
@@ -49,7 +92,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); refresh() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) refresh() else { preview.value = null; clipboard.close() }
+        if (hasFocus) refresh() else { clearPractice(); clipboard.close() }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,6 +125,7 @@ class MainActivity : ComponentActivity() {
                         Text("Practice", style = MaterialTheme.typography.titleLarge)
                         OutlinedTextField(practice.value, {
                             preview.value = null
+                            addCandidate = null
                             practice.value = it
                         }, Modifier.fillMaxWidth(),
                             label = { Text("Type a sample") }, supportingText = { Text("Use test text only. Cleared when leaving this screen.") })
@@ -89,11 +133,74 @@ class MainActivity : ComponentActivity() {
                         Text("Rhythm Lab", style = MaterialTheme.typography.titleMedium)
                         Text("Preview offline English word completions and possible corrections. Enter one test word (1–24 ASCII letters), then request a preview. Nothing is automatically replaced or learned.")
                         OutlinedButton(onClick = {
-                            preview.value = practiceEngine.request(practice.value, explicitlyRequested = true)
+                            addCandidate = null
+                            preview.value = PracticeSuggestionPreview(SuggestionEngine(
+                                DictionaryCatalog.words(domains, if (dictionaryReady) personal else emptySet()),
+                                prefixOnly = if (dictionaryReady) personal else emptySet()
+                            )).request(practice.value, explicitlyRequested = true)
                         }, enabled = practice.value.isNotEmpty()) {
                             Text("Preview word suggestions")
                         }
+                        Text("Built-in offline dictionaries", style = MaterialTheme.typography.titleMedium)
+                        Text("Curated starter terms, not a downloaded Wikipedia corpus. Choose topics for the practice suggestions.")
+                        DomainDictionary.entries.forEach { domain ->
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(checked = domain in domains, onCheckedChange = {
+                                    domains = if (it) domains + domain else domains - domain
+                                    preview.value = null
+                                    addCandidate = null
+                                })
+                                Text(domain.label)
+                            }
+                        }
+                        Text("Personal dictionary", style = MaterialTheme.typography.titleMedium)
+                        Text("Explicitly saved words only. No automatic learning or sync.")
+                        if (!dictionaryReady) OutlinedButton(onClick = { dictionaryOpen() }) { Text("Open personal dictionary") }
+                        else {
+                            Text("${personal.size} saved words")
+                            personal.sorted().forEach { word ->
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text(word, Modifier.weight(1f))
+                                    TextButton(onClick = { dictionaryChange { it - word } }) { Text("Remove word") }
+                                }
+                            }
+                        }
+                        TextButton(onClick = { confirmWordClear = true }) { Text("Clear personal dictionary") }
+                        if (confirmWordClear) {
+                            Text("Delete every saved personal word and its local key?")
+                            TextButton(onClick = {
+                                confirmWordClear = false
+                                if (hasWindowFocus()) try {
+                                    dictionaryStore.erase(); personal = emptySet(); preview.value = null
+                                    addCandidate = null; dictionaryReady = true; dictionaryStatus = "Personal dictionary cleared"
+                                } catch (_: Exception) {
+                                    personal = emptySet(); dictionaryReady = false; dictionaryStatus = "Clear not verified"
+                                }
+                            }) { Text("Delete saved words") }
+                            TextButton(onClick = { confirmWordClear = false }) { Text("Cancel") }
+                        }
+                        if (dictionaryStatus.isNotEmpty()) Text(dictionaryStatus)
                         preview.value?.let { result ->
+                            val word = DictionaryCatalog.normalize(practice.value)
+                            if (word != null && result.status != PracticeSuggestionPreview.Status.INVALID_SAMPLE) {
+                                Text("Suggestion toolbar preview", style = MaterialTheme.typography.titleSmall)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text(word, Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        if (!dictionaryReady) dictionaryOpen()
+                                        if (dictionaryReady) addCandidate = word
+                                    }, enabled = word !in personal) { Text("+ Add word") }
+                                }
+                                if (addCandidate == word) {
+                                    Text("Save this word locally? Do not save passwords or codes.")
+                                    TextButton(onClick = {
+                                        if (DictionaryCatalog.normalize(practice.value) == word && addCandidate == word)
+                                            dictionaryChange { DictionaryCatalog.add(it, word) }
+                                        addCandidate = null
+                                    }) { Text("Confirm add word") }
+                                    TextButton(onClick = { addCandidate = null }) { Text("Cancel") }
+                                }
+                            }
                             when (result.status) {
                                 PracticeSuggestionPreview.Status.NOT_REQUESTED -> Unit
                                 PracticeSuggestionPreview.Status.INVALID_SAMPLE ->
@@ -113,7 +220,7 @@ class MainActivity : ComponentActivity() {
                         }
                         HorizontalDivider()
                         Text("Privacy", style = MaterialTheme.typography.titleLarge)
-                        Text("This build has no network permission, automatic clipboard history, learning, microphone access or raw typing telemetry.")
+                        Text("This build has no network permission, automatic clipboard history, automatic learning, microphone access or raw typing telemetry.")
                         HorizontalDivider()
                         AnalyticsPanel(analytics.value,
                             onEnabled = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
