@@ -40,7 +40,7 @@ class EncryptedStorageRuntimeTest {
         val packScope = EncryptedSnapshot.Scope.PACKS
         val clip = EncryptedSnapshot(context, clipScope)
         val dictionary = PersonalDictionaryStore(context)
-        val packs = EncryptedSnapshot(context, packScope)
+        val packs = InstalledPackStore(context)
         val text = "GC synthetic encrypted migration sample"
         val id = "00000000-0000-4000-8000-000000000001"
         val now = System.currentTimeMillis()
@@ -85,11 +85,26 @@ class EncryptedStorageRuntimeTest {
                     ApprovedDictionaryPack.verify(ApprovedDictionaryPack.read(it))
                 }
             }
-            packs.save(PackCollectionCodec.encode(approved))
-            val restored = requireNotNull(EncryptedSnapshot(context, packScope).load())
-            try {
-                assertEquals(approved.map { it.edition }, PackCollectionCodec.decode(restored).map { it.edition })
-            } finally { restored.fill(0) }
+            var allowed = true
+            val installer = PackInstallAdmission({ allowed }, { packs.install(it) })
+            val denied = requireNotNull(installer.review(approved.first(), explicit = true))
+            allowed = false
+            assertSame(PackInstallAdmission.Result.Denied, installer.confirm(denied, explicit = true))
+            assertTrue(packs.load().isEmpty())
+            allowed = true
+            for (pack in approved) {
+                val offer = requireNotNull(installer.review(pack, explicit = true))
+                assertTrue(installer.confirm(offer, explicit = true) is PackInstallAdmission.Result.Saved)
+                assertSame(PackInstallAdmission.Result.Denied, installer.confirm(offer, explicit = true))
+            }
+            val restored = InstalledPackStore(context).load()
+            assertEquals(approved.map { it.edition }, restored.map { it.edition })
+            val engine = SuggestionEngine(PackCollectionCodec.vocabulary(emptySet(), emptySet(), restored),
+                restored.flatMap { it.words }.toSet())
+            assertTrue(engine.suggest("conntr", true).any { it.word == "conntrack" })
+            assertTrue(engine.suggest("conntrak", true).none { it.word == "conntrack" })
+            assertTrue(packs.remove(PackEdition.NETWORKING).none { it.edition == PackEdition.NETWORKING })
+            assertTrue(packs.load().any { it.edition == PackEdition.CYBERSECURITY })
             // Tamper exactly one ciphertext/tag byte, and prove failed read does not rewrite it.
             val corrupt = original.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
             file(clipScope).writeBytes(corrupt)
