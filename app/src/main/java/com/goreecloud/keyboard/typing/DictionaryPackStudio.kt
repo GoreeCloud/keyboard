@@ -1,6 +1,7 @@
 package com.goreecloud.keyboard.typing
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,11 +27,38 @@ internal class DictionaryPackStudio(
     private var status by mutableStateOf("")
     private var picking by mutableStateOf(false)
 
+    private var catalogOffer by mutableStateOf<PackCatalogHandoff.Offer?>(null)
+    private val catalog = PackCatalogHandoff {
+        foreground() && request == null && !picking && !resetRequested &&
+            selected == null && candidate == null
+    }
+
+    private fun clearCatalog() {
+        catalog.clear()
+        catalogOffer = null
+    }
+
+    private fun openSource(offer: PackCatalogHandoff.Offer) {
+        if (catalogOffer !== offer) return
+        val uri = catalog.consume(offer, explicit = true)
+        clearCatalog()
+        if (uri == null) return
+        close()
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri.toASCIIString()))
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+            context.startActivity(Intent.createChooser(intent, "Open approved dictionary source"))
+        } catch (_: Exception) {
+            status = "Source page could not be opened. No download was retried."
+        }
+    }
+
     val activePacks: List<ApprovedDictionaryPack> get() = if (opened) installed else emptyList()
 
     private fun clearCandidate() {
         admission.clear()
         candidate = null
+        clearCatalog()
     }
 
     fun close() {
@@ -41,6 +69,7 @@ internal class DictionaryPackStudio(
 
     private fun open() {
         if (!foreground()) return
+        clearCatalog()
         try { installed = store.load(); opened = true; status = ""; changed() }
         catch (_: Exception) { close(); status = "Pack storage unavailable; no data overwritten." }
     }
@@ -107,6 +136,27 @@ internal class DictionaryPackStudio(
         }
         Text("Downloadable dictionary packs", style = MaterialTheme.typography.titleMedium)
         Text("Download an approved .gcdict file separately, then select it here. Only exact reviewed first-party editions are accepted. No automatic downloads.")
+        Text("Approved pack catalog", style = MaterialTheme.typography.titleSmall)
+        Text("Original English starter vocabulary. Open a pinned public source page to download the exact file in your browser, then return here to verify and install. The browser may use its own network and history. No typed words or clipboard content are included in the link.")
+        PackEdition.entries.forEach { edition ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(edition.label)
+                    Text("${PackCatalog.wordCount(edition)} terms · ${edition.license} · v${edition.version}")
+                    if (opened && installed.any { it.edition == edition }) Text("Installed")
+                }
+                TextButton(enabled = request == null && !picking && !resetRequested &&
+                    selected == null && candidate == null, onClick = {
+                    catalogOffer = catalog.review(edition, explicit = true)
+                }) { Text("Review source") }
+            }
+        }
+        catalogOffer?.let { offer ->
+            Text("Open ${PackCatalog.fileName(offer.edition)} on ${PackCatalog.HOST}?")
+            Text("Pinned revision: ${PackCatalog.SOURCE_REVISION.take(12)}. Installation still requires local verification.")
+            Button(onClick = { openSource(offer) }) { Text("Open confirmed pack source") }
+            TextButton(onClick = { clearCatalog() }) { Text("Cancel pack source") }
+        }
         if (!opened) OutlinedButton(onClick = { open() }) { Text("Open installed dictionary packs") }
         else {
             Text("Installed packs active for this practice visit")
