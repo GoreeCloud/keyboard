@@ -16,14 +16,14 @@ internal class OnlineDictionaryPanel(
     private val lookup = OnlineDictionaryLookup(foreground)
     private var enabled by mutableStateOf(false)
     private var provider by mutableStateOf(OnlineDictionary.WIKTIONARY)
-    private var term by mutableStateOf("")
+    private var draft by mutableStateOf(lookup.editTerm(""))
     private var offer by mutableStateOf<OnlineDictionaryLookup.Offer?>(null)
     private var status by mutableStateOf("")
 
     fun close() {
         lookup.close()
         enabled = false
-        term = ""
+        draft = lookup.editTerm("")
         offer = null
         status = ""
         provider = OnlineDictionary.WIKTIONARY
@@ -37,7 +37,7 @@ internal class OnlineDictionaryPanel(
 
     private fun launch(confirmed: OnlineDictionaryLookup.Offer) {
         if (offer !== confirmed) return
-        val url = lookup.consume(confirmed, provider, term, explicit = true)
+        val url = lookup.consume(confirmed, provider, draft.term, explicit = true)
         close()
         if (url == null) return
         try {
@@ -70,13 +70,20 @@ internal class OnlineDictionaryPanel(
                     Text(option.label, Modifier.weight(1f))
                 }
             }
-            OutlinedTextField(term, {
-                term = it.take(OnlineDictionaryLookup.MAX_TERM); invalidate()
+            OutlinedTextField(draft.term, {
+                draft = lookup.editTerm(it)
+                offer = null
+                status = ""
             }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Enter a lookup term") })
+                isError = draft.rejectedForLength,
+                label = { Text("Enter a lookup term") },
+                supportingText = {
+                    if (draft.rejectedForLength)
+                        Text("Term too long. Nothing retained. Enter a shorter term (maximum 64 UTF-16 units).")
+                })
             Text("Only the confirmed term is sent to the selected site by your browser. The site and browser may retain it. Never enter passwords, codes or private information.")
-            OutlinedButton(enabled = OnlineDictionaryLookup.validTerm(term) != null,
-                onClick = { offer = lookup.request(provider, term, explicit = true) }) {
+            OutlinedButton(enabled = !draft.rejectedForLength && OnlineDictionaryLookup.validTerm(draft.term) != null,
+                onClick = { offer = lookup.request(provider, draft.term, explicit = true) }) {
                 Text("Review online lookup")
             }
             offer?.let { pending ->
