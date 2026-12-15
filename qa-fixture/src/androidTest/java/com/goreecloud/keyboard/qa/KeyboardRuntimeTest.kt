@@ -296,6 +296,58 @@ class KeyboardRuntimeTest {
         tap(requireNotNull(target), label)
     }
 
+    private fun editLookupTerm(value: String) {
+        val label = "Dictionary lookup term"
+        appLocate(label)
+        var editable: AccessibilityNodeInfo? = null
+        await("focused editable dictionary input") {
+            editable = if (appFocused()) appNode(label)?.takeIf { it.isEditable && it.isEnabled } else null
+            editable != null
+        }
+        val arguments = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+        }
+        assertTrue("Product lost focus before synthetic edit", appFocused())
+        assertTrue("Synthetic lookup edit rejected by accessibility action",
+            requireNotNull(editable).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments))
+    }
+
+    private fun onlineDictionaryScenario() {
+        val toggle = "Enable online lookup for this visit"
+        val review = "Review online lookup"
+        val confirmation = "Open confirmed lookup"
+        val label = "Dictionary lookup term"
+        appLocate(toggle)
+        assertNull("Default-off lookup must not expose review", appNode(review))
+        appButton(toggle)
+        appLocate(review)
+        await("empty term cannot be reviewed") { appNode(review)?.isEnabled == false }
+        editLookupTerm("container")
+        appButton(review)
+        appLocate("Look up: container")
+        appLocate(confirmation)
+        // Accessibility set-text exercises a single oversized edit, rather than
+        // repeatedly typing characters or placing data on the system clipboard.
+        editLookupTerm("a".repeat(65))
+        appLocate("Term too long. Nothing retained. Enter a shorter term (maximum 64 UTF-16 units).")
+        appLocate(review)
+        await("oversized edit disables review") { appNode(review)?.isEnabled == false }
+        assertNull("Previous confirmation must not remain visible", appNode(confirmation))
+        appLocate(label)
+        await("oversized prefix not retained in editable text") {
+            val node = appNode(label)
+            node != null && node.isEditable && !node.text?.toString().orEmpty().contains("a".repeat(64))
+        }
+        editLookupTerm("network")
+        appButton(review)
+        appLocate("Look up: network")
+        appButton("Cancel online lookup")
+        await("cancel removes visible confirmation") { appNode(confirmation) == null }
+        appButton(toggle)
+        await("disabled lookup hides editable input") { appNode(label) == null }
+        println("QA checkpoint: oversized dictionary edit rejected, stale review revoked, corrected review cancelled")
+    }
+
     private fun assertItem(label: String, syntheticText: String) {
         // A semantic card summary binds ordinal, color, title and payload in
         // one accessible node, including when a tall card crosses the viewport.
@@ -372,6 +424,7 @@ class KeyboardRuntimeTest {
         tap(Rect().also { removeWord.getBoundsInScreen(it) }, "Remove synthetic personal word")
         await("dictionary removal reflected") { appNode("teh") == null }
         println("QA checkpoint: acknowledged personal word persisted and explicitly removed")
+        onlineDictionaryScenario()
         leave()
         onMain { manager.clearPrimaryClip() }
         println("QA checkpoint: clipboard encrypted collection, reorder, color and sensitive rejection")
