@@ -296,6 +296,42 @@ class KeyboardRuntimeTest {
         tap(requireNotNull(target), label)
     }
 
+    // appLocate can observe a control during an in-flight scroll. Settle the
+    // viewport before checking its state; only navigation may be repeated.
+    // Never reissue a review, toggle or text edit after a failed assertion.
+    private fun assertLookupReviewDisabled(label: String, checkpoint: String) {
+        var lastState = "not observed"
+        var previous: Rect? = null
+        var stable: AccessibilityNodeInfo? = null
+        repeat(3) {
+            if (stable == null) {
+                appLocate(label)
+                val deadline = SystemClock.uptimeMillis() + 2_000
+                while (stable == null && SystemClock.uptimeMillis() < deadline) {
+                    val window = if (appFocused()) appWindow() else null
+                    val node = window?.let { match(it.root, product, label) }
+                    val bounds = node?.let { Rect().also { r -> it.getBoundsInScreen(r) } }
+                    // Only fixed control labels and boolean state are included.
+                    lastState = if (node == null) "not visible in focused product" else
+                        "enabled=${node.isEnabled}, clickable=${node.isClickable}, " +
+                            "clickAction=${node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }}, bounds=$bounds"
+                    val visible = bounds?.takeIf { !it.isEmpty && window != null &&
+                        window.bounds.contains(it.centerX(), it.centerY()) }
+                    if (node != null && visible != null && visible == previous) stable = node
+                    previous = visible
+                    if (stable == null) SystemClock.sleep(150)
+                }
+                previous = null
+            }
+        }
+        assertNotNull("$checkpoint: review control did not settle; $lastState", stable)
+        val control = requireNotNull(stable)
+        assertFalse("$checkpoint: review control reports enabled; $lastState", control.isEnabled)
+        assertFalse("$checkpoint: disabled review exposes click action; $lastState",
+            control.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+        println("QA checkpoint: $checkpoint disabled review verified")
+    }
+
     private fun editLookupTerm(value: String) {
         val label = "Dictionary lookup term"
         appLocate(label)
@@ -320,8 +356,7 @@ class KeyboardRuntimeTest {
         appLocate(toggle)
         assertNull("Default-off lookup must not expose review", appNode(review))
         appButton(toggle)
-        appLocate(review)
-        await("empty term cannot be reviewed") { appNode(review)?.isEnabled == false }
+        assertLookupReviewDisabled(review, "empty term")
         editLookupTerm("container")
         appButton(review)
         appLocate("Look up: container")
@@ -330,8 +365,7 @@ class KeyboardRuntimeTest {
         // repeatedly typing characters or placing data on the system clipboard.
         editLookupTerm("a".repeat(65))
         appLocate("Term too long. Nothing retained. Enter a shorter term (maximum 64 UTF-16 units).")
-        appLocate(review)
-        await("oversized edit disables review") { appNode(review)?.isEnabled == false }
+        assertLookupReviewDisabled(review, "oversized edit")
         assertNull("Previous confirmation must not remain visible", appNode(confirmation))
         appLocate(label)
         await("oversized prefix not retained in editable text") {
