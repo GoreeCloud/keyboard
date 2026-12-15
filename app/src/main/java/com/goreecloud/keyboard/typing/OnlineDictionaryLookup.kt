@@ -28,6 +28,18 @@ internal class OnlineDictionaryLookup(private val foreground: () -> Boolean) {
         override fun toString() = "OnlineDictionaryLookup.Offer(redacted)"
     }
 
+    class TermDraft internal constructor(val term: String, val rejectedForLength: Boolean) {
+        override fun toString() = "OnlineDictionaryLookup.TermDraft(redacted)"
+    }
+
+    /** Invalidate even a previously reviewed offer when the incoming edit is rejected.
+     * Never retain an oversized input or silently turn it into a different query.
+     */
+    fun editTerm(input: String): TermDraft {
+        invalidate()
+        return if (input.length > MAX_TERM) TermDraft("", true) else TermDraft(input, false)
+    }
+
     fun setEnabled(value: Boolean) {
         pending = null
         enabled = value && foreground()

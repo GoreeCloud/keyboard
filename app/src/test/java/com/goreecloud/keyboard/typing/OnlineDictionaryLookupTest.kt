@@ -75,6 +75,37 @@ class OnlineDictionaryLookupTest {
         }
     }
 
+    @Test fun oversizedEditClearsInputAndRevokesPreviouslyConfirmedTerm() {
+        gate.setEnabled(true)
+        val exact = "a".repeat(OnlineDictionaryLookup.MAX_TERM)
+        val accepted = gate.editTerm(exact)
+        assertEquals(exact, accepted.term)
+        assertFalse(accepted.rejectedForLength)
+        val old = requireNotNull(gate.request(wiki, accepted.term, true))
+        val rejected = gate.editTerm(exact + "b")
+        assertTrue(rejected.rejectedForLength)
+        assertEquals("", rejected.term)
+        assertNull(gate.consume(old, wiki, exact, true))
+        assertNull(gate.request(wiki, rejected.term, true))
+        assertFalse(accepted.toString().contains(exact))
+        val corrected = gate.editTerm("container")
+        assertFalse(corrected.rejectedForLength)
+        val new = requireNotNull(gate.request(wiki, corrected.term, true))
+        assertNotNull(gate.consume(new, wiki, corrected.term, true))
+    }
+
+    @Test fun supplementaryLetterIsNeverSplitAtUtf16Boundary() {
+        val letter = "\uD801\uDC00"
+        val exact = "a".repeat(62) + letter
+        val accepted = gate.editTerm(exact)
+        assertEquals(exact, accepted.term)
+        assertEquals(exact, OnlineDictionaryLookup.validTerm(accepted.term))
+        assertFalse(accepted.rejectedForLength)
+        val rejected = gate.editTerm("a".repeat(63) + letter)
+        assertTrue(rejected.rejectedForLength)
+        assertEquals("", rejected.term)
+    }
+
     @Test fun offerRedactedAndExplicitCancelRevokes() {
         gate.setEnabled(true)
         val a = requireNotNull(gate.request(wiki, "synthetic", true))
