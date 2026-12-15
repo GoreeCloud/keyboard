@@ -314,7 +314,7 @@ class KeyboardRuntimeTest {
 
     private fun onlineDictionaryScenario() {
         val toggle = "Enable online lookup for this visit"
-        val review = "Review online lookup"
+        val review = "Review online dictionary term"
         val confirmation = "Open confirmed lookup"
         val label = "Dictionary lookup term"
         appLocate(toggle)

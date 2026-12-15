@@ -88,6 +88,7 @@ internal class OnlineDictionaryPanel(
                 })
             Text("Only the confirmed term is sent to the selected site by your browser. The site and browser may retain it. Never enter passwords, codes or private information.")
             OutlinedButton(enabled = !draft.rejectedForLength && OnlineDictionaryLookup.validTerm(draft.term) != null,
+                modifier = Modifier.semantics { contentDescription = "Review online dictionary term" },
                 onClick = { offer = lookup.request(provider, draft.term, explicit = true) }) {
                 Text("Review online lookup")
             }
