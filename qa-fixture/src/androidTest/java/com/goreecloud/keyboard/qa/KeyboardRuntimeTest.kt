@@ -99,7 +99,7 @@ class KeyboardRuntimeTest {
                     .filter { it in staticLabels }.distinct()
                 if (labels.isNotEmpty()) {
                     val bounds = Rect().also { node.getBoundsInScreen(it) }
-                    result.add("$labels visible=${node.isVisibleToUser} enabled=${node.isEnabled} clickable=${node.isClickable} bounds=$bounds")
+                    result.add("$labels visible=${node.isVisibleToUser} enabled=${node.isEnabled} clickable=${node.isClickable} longClickable=${node.isLongClickable} bounds=$bounds")
                 }
             }
             for (i in 0 until node.childCount) {
@@ -130,7 +130,7 @@ class KeyboardRuntimeTest {
         }
         fail("Synthetic QA timeout: $label; last touch: $lastTouch; windows: ${diagnostics()}")
     }
-    private fun tap(bounds: Rect, label: String, holdMillis: Long = 35) {
+    private fun tap(bounds: Rect, label: String, holdMillis: Long = 35, longClickable: Boolean? = null) {
         assertFalse("Empty target bounds: $label", bounds.isEmpty)
         val now = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
@@ -140,7 +140,8 @@ class KeyboardRuntimeTest {
             assertTrue("Touch down rejected: $label", automation.injectInputEvent(down, true))
             SystemClock.sleep(holdMillis)
             val released = SystemClock.uptimeMillis()
-            lastTouch = "$label bounds=$bounds requestedHoldMs=$holdMillis actualHoldMs=${released - now}"
+            lastTouch = "$label bounds=$bounds requestedHoldMs=$holdMillis actualHoldMs=${released - now}" +
+                (longClickable?.let { " longClickable=$it" } ?: "")
             val up = MotionEvent.obtain(now, released, MotionEvent.ACTION_UP,
                 bounds.exactCenterX(), bounds.exactCenterY(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
             try {
@@ -156,6 +157,7 @@ class KeyboardRuntimeTest {
         // Require stable bounds before touching, not a second independent lookup.
         var previous: Rect? = null
         var target: Rect? = null
+        var targetLongClickable: Boolean? = null
         await("stable IME key with visible bounds: $label") {
             val candidate = freshWindows().asSequence()
                 .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
@@ -165,14 +167,19 @@ class KeyboardRuntimeTest {
                     val bounds = Rect().also { node.getBoundsInScreen(it) }
                     val area = Rect().also { window.getBoundsInScreen(it) }
                     bounds.takeIf { !it.isEmpty && area.contains(it.centerX(), it.centerY()) }
+                        ?.let { it to node.isLongClickable }
                 }.firstOrNull()
-            val stable = candidate != null && candidate == previous
-            previous = candidate
-            if (stable) target = candidate
+            val stable = candidate != null && candidate.first == previous
+            previous = candidate?.first
+            if (stable) {
+                target = candidate?.first
+                targetLongClickable = candidate?.second
+            }
             stable
         }
         assertTrue("Fixture lost focus before touch $label; ${diagnostics()}", onMain { editor.hasWindowFocus() })
-        tap(requireNotNull(target), label, holdMillis)
+        tap(requireNotNull(target), label, holdMillis,
+            targetLongClickable.takeIf { label == "Shift" && holdMillis >= ViewConfiguration.getLongPressTimeout().toLong() })
         // Do not re-open the editor or retry a touch: that would hide a navigation regression.
         await("fixture focused after key: $label") { onMain { editor.hasWindowFocus() } }
     }
