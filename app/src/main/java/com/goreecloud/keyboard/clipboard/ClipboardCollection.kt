@@ -58,12 +58,16 @@ internal class ClipboardCollection(items: List<SavedClip> = emptyList()) {
         }
     }
 
-    fun move(id: String, offset: Int, view: ClipView = ClipView.ALL): ClipboardCollection {
-        val ordered = visible(view, ClipSort.MANUAL)
+    fun move(id: String, offset: Int, view: ClipView = ClipView.ALL,
+        query: String = "", color: ClipColor? = null,
+        expectedNeighborId: String? = null): ClipboardCollection {
+        val ordered = visible(view, ClipSort.MANUAL, query, color)
         val from = ordered.indexOfFirst { it.id == id }
         if (from < 0 || offset !in listOf(-1, 1) || from + offset !in ordered.indices) return this
+        val neighbor = ordered[from + offset]
+        if (expectedNeighborId != null && neighbor.id != expectedNeighborId) return this
         val a = items.indexOf(ordered[from])
-        val b = items.indexOf(ordered[from + offset])
+        val b = items.indexOf(neighbor)
         val next = items.toMutableList()
         val value = next[a]; next[a] = next[b]; next[b] = value
         return ClipboardCollection(next)
