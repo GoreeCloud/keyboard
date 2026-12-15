@@ -1,7 +1,7 @@
 # Features
 
-Candidate source: Android InputMethodService, Compose settings and keyboard, QWERTY and symbols, numeric/phone/date modes, one-shot shift, delete, space, editor actions, IME picker, hide and metadata policy. No network permission, stored typed text, learning, microphone or clipboard history. Device verification, visual acceptance and test evidence are separate.
+Current development scope and qualification boundaries are summarized in the [repository README](../README.md). See [implemented features](IMPLEMENTED%20FEATURES.md), [planned features](PLANNED%20FEATURES.md), [runtime QA](RUNTIME_QA.md), [Clipboard Studio](CLIPBOARD_STUDIO.md), and [Dictionary Studio](DICTIONARY_STUDIO.md).
 
-Planned: prediction, correction, gestures, Unicode grapheme editing, multiple languages, packs, themes, clipboard, emoji/GIF/stickers, speech, handwriting, AI, integrations, CLI and adaptive layouts. No claimed implementation until evidence exists.
+Native Android IME, Compose settings, English QWERTY/symbols/numeric/phone/date layouts, Shift and Caps Lock, editor actions and private-field policy are implemented in candidate source. Explicitly managed encrypted clipboard and personal vocabulary, offline practice and approved starter packs, confirmed optional external dictionary lookup and opt-in local feature counters are also implemented. General live suggestions remain disconnected; the synthetic debug experiment is not a release feature. No automatic clipboard capture, raw typing telemetry, microphone or app network permission.
 
-Caps Lock candidate: long-press Shift, tap Shift or long-press again to exit; one-shot Shift remains distinct. Session and symbol transitions clear case state. Source/unit/runtime gates separate; not yet verified on device.
+Exact unified candidate ef81c1c passed hosted foundation and runtime (49543220333). Clipboard regression candidate baeee034 passed both jobs (49543421735), including filtered movement and persisted reopen. Historical physical evidence covers basic input only. Do not extend these results to newer revisions or claim Stable, Anchor, complete accessibility, sync or deployment. 
