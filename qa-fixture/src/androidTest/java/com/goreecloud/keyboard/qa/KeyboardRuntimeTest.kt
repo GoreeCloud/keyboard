@@ -1,0 +1,587 @@
+package com.goreecloud.keyboard.qa
+
+import android.app.UiAutomation
+import android.content.Intent
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.inputmethod.BaseInputConnection
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.graphics.Rect
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Real touch input against an external IME and an instrumented, synthetic-only editor. */
+@RunWith(AndroidJUnit4::class)
+class KeyboardRuntimeTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val automation: UiAutomation get() = instrumentation.uiAutomation
+    private val product = "com.goreecloud.keyboard"
+    private val ime = "$product/.KeyboardService"
+    private var activeFixture: QaEditorActivity? = null
+    private var lastTouch = "none"
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
+            .bufferedReader().use { it.readText().trim() }
+
+    private fun match(node: AccessibilityNodeInfo?, pkg: String, label: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.packageName?.toString() == pkg && node.isVisibleToUser &&
+            (node.text?.toString() == label || node.contentDescription?.toString() == label)) return node
+        for (i in 0 until node.childCount) {
+            val found = match(node.getChild(i), pkg, label)
+            if (found != null) return found
+        }
+        return null
+    }
+    // UiAutomation maintains a process-local accessibility cache. An IME can
+    // complete a recomposition before the cached virtual nodes are invalidated.
+    // Fetch fresh snapshots for every poll and touch target; never retry input.
+    private fun freshWindows(): List<AccessibilityWindowInfo> {
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        return automation.windows
+    }
+
+    private fun find(pkg: String, label: String): AccessibilityNodeInfo? {
+        for (window in freshWindows()) {
+            if (pkg == product && window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
+            match(window.root, pkg, label)?.let { return it }
+        }
+        // Never resolve a keyboard target from a launcher or another application.
+        if (pkg == product) return null
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        return match(automation.rootInActiveWindow, pkg, label)
+    }
+
+    // Only system-owned window text is included, and only on a disposable synthetic emulator.
+    private fun systemLabels(node: AccessibilityNodeInfo?, labels: MutableList<String>, depth: Int = 0) {
+        if (node == null || depth > 8 || labels.size >= 12) return
+        if (node.packageName?.toString() in setOf("android", "com.android.systemui")) {
+            node.text?.toString()?.take(160)?.takeIf { it.isNotBlank() }?.let { labels.add(it) }
+        }
+        for (i in 0 until node.childCount) {
+            if (labels.size >= 12) break
+            systemLabels(node.getChild(i), labels, depth + 1)
+        }
+    }
+    // Only static, allowlisted key labels from the product IME are recorded.
+    // Never enumerate editor text, suggestions, or arbitrary descriptions.
+    private val staticLabels = ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" +
+        "@#$%&*-+()!\"':;/?.,⇧⌫").map { it.toString() }.toSet() +
+        setOf("Settings", "Switch", "Hide", "Shift", "Shift on", "Letters", "Numbers and symbols",
+            "ABC", "?123", "English", "Space", "Delete", "Next", "Done", "Enter", "Caps lock on", "Caps lock control", "Caps", "CAPS",
+            "Offline · English", "Private field", "Synthetic Rhythm QA only",
+            "Start Rhythm QA", "Rhythm QA not started", "Rhythm QA move cursor",
+            "Rhythm QA cursor observed", "Rhythm QA denied", "Rhythm QA awaiting acknowledgement",
+            "Rhythm QA preview ready", "Rhythm QA replacement acknowledged",
+            "Rhythm QA replacement denied", "Rhythm QA replacement uncertain",
+            "Rhythm QA input not accepted", "Rhythm QA input not attempted",
+            "QA finish word", "QA burst", "Rhythm QA word ended", "Rhythm QA queued",
+            "QA space", "Rhythm QA space inserted", "QA Add word", "QA Confirm word",
+            "QA Cancel word", "QA personal word saved", "QA word denied", "QA word save not verified")
+
+    private fun imeKeyDiagnostics(root: AccessibilityNodeInfo?): List<String> {
+        val result = mutableListOf<String>()
+        var remaining = 160
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 12 || remaining-- <= 0 || result.size >= 64) return
+            if (node.packageName?.toString() == product) {
+                val labels = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                    .filter { it in staticLabels }.distinct()
+                if (labels.isNotEmpty()) {
+                    val bounds = Rect().also { node.getBoundsInScreen(it) }
+                    result.add("$labels visible=${node.isVisibleToUser} enabled=${node.isEnabled} clickable=${node.isClickable} longClickable=${node.isLongClickable} bounds=$bounds")
+                }
+            }
+            for (i in 0 until node.childCount) {
+                if (remaining <= 0 || result.size >= 64) break
+                walk(node.getChild(i), depth + 1)
+            }
+        }
+        walk(root, 0)
+        return result
+    }
+
+    private fun diagnostics(): String = runCatching {
+        freshWindows().joinToString("; ") { window ->
+            val root = window.root
+            val labels = mutableListOf<String>()
+            systemLabels(root, labels)
+            val keys = if (window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) imeKeyDiagnostics(root) else emptyList()
+            "type=${window.type} package=${root?.packageName} class=${root?.className} active=${window.isActive} systemLabels=$labels staticImeKeys=$keys"
+        } + "; focus=" + shell("dumpsys window").lineSequence()
+            .filter { it.contains("mCurrentFocus=") || it.contains("mFocusedApp=") }.take(6).joinToString("; ")
+    }.getOrDefault("window diagnostics unavailable")
+
+    private fun await(label: String, check: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 20_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (check()) return
+            SystemClock.sleep(150)
+        }
+        fail("Synthetic QA timeout: $label; last touch: $lastTouch; windows: ${diagnostics()}")
+    }
+    private fun tap(bounds: Rect, label: String, holdMillis: Long = 35, longClickable: Boolean? = null) {
+        assertFalse("Empty target bounds: $label", bounds.isEmpty)
+        val now = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
+            bounds.exactCenterX(), bounds.exactCenterY(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+        lastTouch = "$label bounds=$bounds requestedHoldMs=$holdMillis"
+        try {
+            assertTrue("Touch down rejected: $label", automation.injectInputEvent(down, true))
+            SystemClock.sleep(holdMillis)
+            val released = SystemClock.uptimeMillis()
+            lastTouch = "$label bounds=$bounds requestedHoldMs=$holdMillis actualHoldMs=${released - now}" +
+                (longClickable?.let { " longClickable=$it" } ?: "")
+            val up = MotionEvent.obtain(now, released, MotionEvent.ACTION_UP,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            try {
+                assertTrue("Touch up rejected: $label", automation.injectInputEvent(up, true))
+            } finally { up.recycle() }
+        } finally { down.recycle() }
+        SystemClock.sleep(180)
+    }
+    private fun key(label: String, holdMillis: Long = 35) {
+        val editor = requireNotNull(activeFixture)
+        await("fixture focused before key: $label") { onMain { editor.hasWindowFocus() } }
+        // Resolve the target and its actual IME window from the same snapshot.
+        // Require stable bounds before touching, not a second independent lookup.
+        var previous: Rect? = null
+        var target: Rect? = null
+        var targetLongClickable: Boolean? = null
+        await("stable IME key with visible bounds: $label") {
+            val candidate = freshWindows().asSequence()
+                .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                .mapNotNull { window ->
+                    val node = match(window.root, product, label) ?: return@mapNotNull null
+                    if (!node.isEnabled) return@mapNotNull null
+                    val bounds = Rect().also { node.getBoundsInScreen(it) }
+                    val area = Rect().also { window.getBoundsInScreen(it) }
+                    bounds.takeIf { !it.isEmpty && area.contains(it.centerX(), it.centerY()) }
+                        ?.let { it to node.isLongClickable }
+                }.firstOrNull()
+            val stable = candidate != null && candidate.first == previous
+            previous = candidate?.first
+            if (stable) {
+                target = candidate?.first
+                targetLongClickable = candidate?.second
+            }
+            stable
+        }
+        assertTrue("Fixture lost focus before touch $label; ${diagnostics()}", onMain { editor.hasWindowFocus() })
+        tap(requireNotNull(target), label, holdMillis,
+            targetLongClickable.takeIf { label == "Shift" && holdMillis >= ViewConfiguration.getLongPressTimeout().toLong() })
+        // Do not re-open the editor or retry a touch: that would hide a navigation regression.
+        await("fixture focused after key: $label") { onMain { editor.hasWindowFocus() } }
+    }
+    private fun visible(label: String) = await("keyboard label: $label") { find(product, label) != null }
+    private fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        instrumentation.runOnMainSync { result = runCatching(block) }
+        return requireNotNull(result).getOrThrow()
+    }
+    private fun field(activity: QaEditorActivity, label: String) {
+        val bounds = onMain {
+            val view = activity.fields.getValue(label)
+            val location = IntArray(2)
+            view.getLocationOnScreen(location)
+            Rect(location[0], location[1], location[0] + view.width, location[1] + view.height)
+        }
+        tap(bounds, label)
+        await("fixture field focused: $label") { onMain { activity.fields.getValue(label).hasFocus() } }
+    }
+    private fun textEquals(activity: QaEditorActivity, label: String, expected: String) {
+        await("expected synthetic editor content: $label (length ${expected.length})") {
+            onMain { activity.fields.getValue(label).text.toString() == expected }
+        }
+        println("QA checkpoint: $label expected length ${expected.length} matched")
+    }
+    private fun statusEquals(activity: QaEditorActivity, expected: String) =
+        await("fixture status: $expected") { onMain { activity.status.text.toString() == expected } }
+
+    // WindowManager focus and accessibility publication are asynchronous.
+    // Only act on a visible application root that belongs to the focused product.
+    private data class ProductWindow(val root: AccessibilityNodeInfo, val bounds: Rect)
+    private fun appWindow(): ProductWindow? {
+        for (window in freshWindows()) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION || !window.isFocused) continue
+            val root = window.root ?: continue
+            if (root.packageName?.toString() != product || !root.isVisibleToUser) continue
+            val area = Rect().also { window.getBoundsInScreen(it) }
+            if (!area.isEmpty) return ProductWindow(root, area)
+        }
+        // The active root may become available before the interactive window
+        // list. Require the same package, window type, focus and valid bounds.
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        val root = automation.rootInActiveWindow ?: return null
+        if (root.packageName?.toString() != product || !root.isVisibleToUser) return null
+        val window = root.window ?: return null
+        if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION || !window.isFocused) return null
+        val area = Rect().also { window.getBoundsInScreen(it) }
+        return if (area.isEmpty) null else ProductWindow(root, area)
+    }
+
+    private fun appNode(label: String): AccessibilityNodeInfo? =
+        appWindow()?.let { match(it.root, product, label) }
+
+    private fun appFocused(): Boolean = shell("dumpsys window").lineSequence().any {
+        it.contains("mCurrentFocus=") &&
+            (it.contains("$product/.MainActivity") || it.contains("$product/$product.MainActivity"))
+    }
+
+    private fun appScroll(down: Boolean) {
+        var previous: Rect? = null
+        var area: Rect? = null
+        await("stable focused product accessibility window before scroll") {
+            val next = if (appFocused()) appWindow()?.bounds else null
+            val stable = next != null && next == previous
+            previous = next
+            if (stable) area = next
+            stable
+        }
+        val r = requireNotNull(area)
+        assertTrue("Product window lost focus before scroll", appFocused())
+        val x = r.centerX()
+        val high = r.top + (r.height() * 0.75).toInt()
+        val low = r.top + (r.height() * 0.30).toInt()
+        shell("input swipe $x ${if (down) high else low} $x ${if (down) low else high} 350")
+        SystemClock.sleep(300)
+    }
+
+    private fun appLocate(label: String): AccessibilityNodeInfo {
+        await("focused product accessibility tree before locating: $label") {
+            appFocused() && appWindow() != null
+        }
+        appNode(label)?.let { return it }
+        // Scan the app's own scroll area in both directions, without repeating touches.
+        repeat(6) {
+            appScroll(false)
+            appNode(label)?.let { return it }
+        }
+        repeat(12) {
+            appScroll(true)
+            appNode(label)?.let { return it }
+        }
+        fail("Missing product control: $label; ${diagnostics()}")
+        error("Unreachable")
+    }
+
+    private fun appButton(label: String) {
+        appLocate(label)
+        var previous: Rect? = null
+        var target: Rect? = null
+        await("stable focused product control: $label") {
+            val window = if (appFocused()) appWindow() else null
+            val node = window?.let { match(it.root, product, label) }
+            val candidate = if (node != null && node.isEnabled) {
+                Rect().also { node.getBoundsInScreen(it) }.takeIf {
+                    !it.isEmpty && window.bounds.contains(it.centerX(), it.centerY())
+                }
+            } else null
+            val stable = candidate != null && candidate == previous
+            previous = candidate
+            if (stable) target = candidate
+            stable
+        }
+        assertTrue("Product window focus changed before touch", appFocused())
+        tap(requireNotNull(target), label)
+    }
+
+    private fun assertItem(label: String, syntheticText: String) {
+        // A semantic card summary binds ordinal, color, title and payload in
+        // one accessible node, including when a tall card crosses the viewport.
+        // Match the exact known synthetic value, not just a color or position.
+        val expected = "$label\nTitle: $syntheticText\n$syntheticText"
+        appLocate(expected)
+        var consecutive = 0
+        await("stable synthetic card identity and metadata: $label") {
+            val node = appNode(expected)
+            consecutive = if (node?.contentDescription?.toString() == expected) consecutive + 1 else 0
+            consecutive >= 2
+        }
+    }
+
+    private fun clipboardScenario(editor: QaEditorActivity) {
+        val manager = editor.getSystemService(android.content.ClipboardManager::class.java)
+        fun launch(text: String, sensitive: Boolean = false) {
+            await("synthetic fixture focused for clipboard") { onMain { editor.hasWindowFocus() } }
+            onMain {
+                val clip = android.content.ClipData.newPlainText("Synthetic QA", text)
+                if (sensitive) clip.description.extras = android.os.PersistableBundle().apply {
+                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                }
+                manager.setPrimaryClip(clip)
+            }
+            shell("am start -W -n $product/.MainActivity")
+            await("clipboard activity foreground") { appFocused() }
+            appButton("Open saved clipboard")
+        }
+        fun leave() {
+            shell("input keyevent KEYCODE_BACK")
+            await("fixture resumed") { onMain { editor.hasWindowFocus() } }
+        }
+        fun save() {
+            appButton("Save current clipboard")
+            appButton("Save text")
+        }
+        // Clean only the disposable test app's explicitly saved collection.
+        launch("GC synthetic clipboard alpha")
+        appButton("Clear all saved items")
+        appButton("Delete all")
+        leave()
+        launch("GC synthetic clipboard alpha")
+        save()
+        appLocate("1 of 30 items")
+        leave()
+        launch("GC synthetic clipboard beta")
+        save()
+        appLocate("2 of 30 items")
+        appButton("Move item 2 up")
+        appButton("Item 1 color: None")
+        appButton("Purple")
+        assertItem("Item 1 · Purple", "GC synthetic clipboard alpha")
+        leave()
+        launch("GC synthetic marked sensitive", sensitive = true)
+        save()
+        appLocate("Clipboard unavailable or marked sensitive. Nothing saved.")
+        appLocate("2 of 30 items")
+        assertItem("Item 1 · Purple", "GC synthetic clipboard alpha")
+        assertItem("Item 2 · None", "GC synthetic clipboard beta")
+        appButton("Clear all saved items")
+        appButton("Delete all")
+        appButton("Open personal dictionary")
+        val saved = appLocate("teh")
+        var parent: AccessibilityNodeInfo? = saved
+        var remove: AccessibilityNodeInfo? = null
+        repeat(3) {
+            if (remove == null) {
+                remove = match(parent, product, "Remove word")
+                parent = parent?.parent
+            }
+        }
+        val removeWord = requireNotNull(remove) { "Synthetic personal word remove control unavailable" }
+        tap(Rect().also { removeWord.getBoundsInScreen(it) }, "Remove synthetic personal word")
+        await("dictionary removal reflected") { appNode("teh") == null }
+        println("QA checkpoint: acknowledged personal word persisted and explicitly removed")
+        leave()
+        onMain { manager.clearPrimaryClip() }
+        println("QA checkpoint: clipboard encrypted collection, reorder, color and sensitive rejection")
+    }
+
+    @Test fun realImeTypingAndPrivacyTransitions() {
+        assertTrue("Only a disposable Android emulator is authorized",
+            shell("getprop ro.kernel.qemu") == "1" || shell("getprop ro.boot.qemu") == "1")
+        val previousIme = shell("settings get secure default_input_method")
+        val previouslyEnabled = shell("ime list -s").lineSequence().any { it.trim() == ime }
+        val previousHardwareSetting = shell("settings get secure show_ime_with_hard_keyboard")
+        val safeComponent = Regex("[A-Za-z0-9_./]+")
+        assertTrue("Expected existing IME for restoration", safeComponent.matches(previousIme) && previousIme.contains("/"))
+        val info = automation.serviceInfo
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        automation.serviceInfo = info
+        var activity: QaEditorActivity? = null
+        try {
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
+            val launch = Intent(instrumentation.targetContext, QaEditorActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val editor = instrumentation.startActivitySync(launch) as QaEditorActivity
+            activity = editor
+            activeFixture = editor
+            await("fixture window focused before IME switch") { onMain { editor.hasWindowFocus() } }
+            assertEquals("com.goreecloud.keyboard.qa", editor.packageName)
+            statusEquals(editor, "QA status: ready")
+            shell("settings put secure show_ime_with_hard_keyboard 1")
+            shell("ime enable $ime")
+            shell("ime set $ime")
+            await("keyboard selected") { shell("settings get secure default_input_method") == ime }
+            await("fixture window focused after IME switch") { onMain { editor.hasWindowFocus() } }
+
+            field(editor, "QA plain editor")
+            visible("Offline · English")
+            key("h")
+            textEquals(editor, "QA plain editor", "h")
+            key("i")
+            textEquals(editor, "QA plain editor", "hi")
+            key("Space")
+            textEquals(editor, "QA plain editor", "hi ")
+            key("Shift")
+            visible("Shift on")
+            key("A")
+            textEquals(editor, "QA plain editor", "hi A")
+            visible("Shift")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi ")
+            // Independent tap path first: an explicit, accessible switch must work even
+            // when the long-press path is difficult to perform.
+            key("Caps lock control")
+            visible("Caps lock on")
+            key("A")
+            textEquals(editor, "QA plain editor", "hi A")
+            key("B")
+            textEquals(editor, "QA plain editor", "hi AB")
+            key("Caps lock control")
+            visible("Shift")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi A")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi ")
+            // Keep the original gesture acceptance gate. No retry or substitution.
+            key("Shift", maxOf(1000L, ViewConfiguration.getLongPressTimeout().toLong() + 300L))
+            visible("Caps lock on")
+            key("A")
+            textEquals(editor, "QA plain editor", "hi A")
+            key("B")
+            textEquals(editor, "QA plain editor", "hi AB")
+            visible("Caps lock on")
+            key("Caps lock on")
+            visible("Shift")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi A")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi ")
+            key("Numbers and symbols")
+            visible("Letters")
+            assertNull("Symbol layout must not expose alphabet keys", find(product, "q"))
+            key("1")
+            textEquals(editor, "QA plain editor", "hi 1")
+            key("Letters")
+            visible("Numbers and symbols")
+            visible("q")
+            assertNull("Alphabet layout must not expose number-row keys", find(product, "1"))
+
+            onMain { editor.fields.getValue("QA plain editor").setSelection(0, 2) }
+            await("selection applied") { onMain {
+                editor.fields.getValue("QA plain editor").let { it.selectionStart == 0 && it.selectionEnd == 2 }
+            } }
+            SystemClock.sleep(300)
+            key("Delete")
+            textEquals(editor, "QA plain editor", " 1")
+            key("Next")
+            statusEquals(editor, "QA status: Next delivered")
+
+            field(editor, "QA password editor")
+            visible("Private field")
+            key("x")
+            statusEquals(editor, "QA password length: 1")
+            key("Delete")
+            statusEquals(editor, "QA password length: 0")
+
+            field(editor, "QA numeric editor")
+            visible("Offline · English")
+            key("7"); key("3")
+            textEquals(editor, "QA numeric editor", "73")
+            assertNull("Numeric editor must not expose alphabet keys", find(product, "q"))
+
+            field(editor, "QA no-learning editor")
+            visible("Private field")
+            key("z")
+            textEquals(editor, "QA no-learning editor", "z")
+            key("Hide")
+            await("IME dismissed") { find(product, "Hide") == null }
+
+            // Explicit debug-only experiment in the marked synthetic editor.
+            field(editor, "QA rhythm editor")
+            visible("Synthetic Rhythm QA only")
+            key("Start Rhythm QA")
+            await("explicit experiment start") {
+                find(product, "Rhythm QA move cursor") != null ||
+                    find(product, "Rhythm QA cursor observed") != null
+            }
+            assertNull("Start control must disappear after admission", find(product, "Start Rhythm QA"))
+            onMain { editor.fields.getValue("QA rhythm editor").setSelection(0) }
+            SystemClock.sleep(350)
+            onMain { editor.fields.getValue("QA rhythm editor").setSelection(1) }
+            visible("Rhythm QA cursor observed")
+            for ((index, letter) in "teh".withIndex()) {
+                key("QA $letter")
+                textEquals(editor, "QA rhythm editor", " " + "teh".take(index + 1))
+                await("owned composing range acknowledged") {
+                    onMain {
+                        val value = editor.fields.getValue("QA rhythm editor").text
+                        BaseInputConnection.getComposingSpanStart(value) == 1 &&
+                            BaseInputConnection.getComposingSpanEnd(value) == index + 2
+                    }
+                }
+                visible("Rhythm QA preview ready")
+            }
+            visible("Use the")
+            textEquals(editor, "QA rhythm editor", " teh")
+            // Explicit dictionary action on the first acknowledged synthetic word.
+            // No correction, text change, or automatic learning is permitted.
+            key("QA Add word")
+            visible("Save synthetic word: teh")
+            key("QA Confirm word")
+            visible("QA personal word saved")
+            textEquals(editor, "QA rhythm editor", " teh")
+            assertNull("Confirmed word offer must be consumed", find(product, "QA Confirm word"))
+            key("QA finish word")
+            visible("Rhythm QA word ended")
+            textEquals(editor, "QA rhythm editor", " teh")
+            await("termination cleared composing span without changing text") {
+                onMain {
+                    val value = editor.fields.getValue("QA rhythm editor").text
+                    BaseInputConnection.getComposingSpanStart(value) == -1 &&
+                        BaseInputConnection.getComposingSpanEnd(value) == -1
+                }
+            }
+            assertNull("Terminated preview must disappear", find(product, "Use the"))
+            key("QA space")
+            visible("Rhythm QA space inserted")
+            textEquals(editor, "QA rhythm editor", " teh ")
+            await("space inserted with no composing span") {
+                onMain {
+                    val value = editor.fields.getValue("QA rhythm editor").text
+                    BaseInputConnection.getComposingSpanStart(value) == -1 &&
+                        BaseInputConnection.getComposingSpanEnd(value) == -1
+                }
+            }
+            key("QA burst")
+            textEquals(editor, "QA rhythm editor", " teh teh")
+            await("rapid input acknowledged exact second composing span") {
+                onMain {
+                    val value = editor.fields.getValue("QA rhythm editor").text
+                    BaseInputConnection.getComposingSpanStart(value) == 5 &&
+                        BaseInputConnection.getComposingSpanEnd(value) == 8
+                }
+            }
+            visible("Rhythm QA preview ready")
+            visible("Use the")
+            key("Use the")
+            textEquals(editor, "QA rhythm editor", " teh the")
+            visible("Rhythm QA replacement acknowledged")
+            await("composing span cleared") {
+                onMain { BaseInputConnection.getComposingSpanStart(editor.fields.getValue("QA rhythm editor").text) == -1 }
+            }
+            assertNull("Consumed preview must disappear", find(product, "Use the"))
+            field(editor, "QA password editor")
+            visible("Private field")
+            assertNull("Synthetic panel must not appear in a private field", find(product, "Synthetic Rhythm QA only"))
+            assertNull("Private field must not expose Add word", find(product, "QA Add word"))
+            key("Hide")
+            await("IME dismissed after experiment") { find(product, "Hide") == null }
+            clipboardScenario(editor)
+
+        } finally {
+            activeFixture = null
+            activity?.let { editor -> onMain { editor.finish() } }
+            shell("ime set $previousIme")
+            if (!previouslyEnabled) shell("ime disable $ime")
+            if (previousHardwareSetting == "0" || previousHardwareSetting == "1") {
+                shell("settings put secure show_ime_with_hard_keyboard $previousHardwareSetting")
+            } else if (previousHardwareSetting == "null") {
+                shell("settings delete secure show_ime_with_hard_keyboard")
+            }
+        }
+    }
+}
