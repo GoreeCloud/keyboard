@@ -62,13 +62,14 @@ internal class ClipboardStudio(private val context: Context, private val foregro
         }
     }
 
-    private fun change(transform: (ClipboardCollection) -> ClipboardCollection?) {
+    private fun change(rejected: String = "Item not saved: empty, duplicate, unsupported, or collection full.",
+        transform: (ClipboardCollection) -> ClipboardCollection?) {
         if (!opened || !foreground()) return
         try {
             // Reload before modifying; never save over unreadable state.
             val current = store.load().active(System.currentTimeMillis())
             val next = transform(current)
-            if (next == null) { collection = current; status = "Item not saved: empty, duplicate, unsupported, or collection full."; return }
+            if (next == null) { collection = current; status = rejected; return }
             store.save(next)
             collection = next
             status = "Saved locally"
@@ -76,6 +77,15 @@ internal class ClipboardStudio(private val context: Context, private val foregro
             close()
             error = true
             status = "Storage unavailable. Reopen to verify saved items."
+        }
+    }
+
+    private fun moveVisible(id: String, offset: Int, selectedView: ClipView,
+        selectedQuery: String, selectedColor: ClipColor?, neighborId: String) {
+        if (sort != ClipSort.MANUAL || view != selectedView || query != selectedQuery || filter != selectedColor) return
+        change("Order changed. Review the current items and try again.") { current ->
+            current.move(id, offset, selectedView, selectedQuery, selectedColor, neighborId)
+                .takeUnless { it === current }
         }
     }
 
@@ -176,9 +186,14 @@ internal class ClipboardStudio(private val context: Context, private val foregro
                     }
                 }
             }
-            val items = collection.visible(view, sort, query, filter)
+            val selectedView = view
+            val selectedQuery = query
+            val selectedColor = filter
+            val items = collection.visible(selectedView, sort, selectedQuery, selectedColor)
             if (items.isEmpty()) Text("No matching items")
-            val manual = sort == ClipSort.MANUAL && query.isBlank() && filter == null
+            val manual = sort == ClipSort.MANUAL
+            if (manual && (selectedQuery.isNotBlank() || selectedColor != null))
+                Text("Move matching items without changing hidden item positions.")
             ClipboardMasonry {
                 items.forEachIndexed { index, clip ->
                     key(clip.id) {
@@ -214,8 +229,14 @@ internal class ClipboardStudio(private val context: Context, private val foregro
                                     Text(if (clip.pinned) "Unpin" else "Pin until removed")
                                 }
                                 if (manual) {
-                                    TextButton(enabled = index > 0, onClick = { change { it.move(clip.id, -1, view) } }) { Text("Move item ${index + 1} up") }
-                                    TextButton(enabled = index < items.lastIndex, onClick = { change { it.move(clip.id, 1, view) } }) { Text("Move item ${index + 1} down") }
+                                    val previousId = items.getOrNull(index - 1)?.id
+                                    val nextId = items.getOrNull(index + 1)?.id
+                                    TextButton(enabled = previousId != null, onClick = {
+                                        previousId?.let { moveVisible(clip.id, -1, selectedView, selectedQuery, selectedColor, it) }
+                                    }) { Text("Move item ${index + 1} up") }
+                                    TextButton(enabled = nextId != null, onClick = {
+                                        nextId?.let { moveVisible(clip.id, 1, selectedView, selectedQuery, selectedColor, it) }
+                                    }) { Text("Move item ${index + 1} down") }
                                 }
                                 TextButton(onClick = { menu = !menu }) { Text("Item ${index + 1} color: $label") }
                                 if (menu) Column {

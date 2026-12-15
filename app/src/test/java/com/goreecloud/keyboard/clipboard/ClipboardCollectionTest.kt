@@ -111,6 +111,39 @@ class ClipboardCollectionTest {
         val decoded=ClipboardCodec.decode(ClipboardCodec.encode(moved))
         assertTrue(decoded.items[1].pinned)
     }
+    @Test fun filteredManualMovePreservesHiddenSlotsAndMetadata() {
+        val original = ClipboardCollection().add("alpha one",now)!!.add("hidden",now+1)!!
+            .add("alpha two",now+2)!!.add("alpha other",now+3)!!
+        val one = original.items.last().id
+        val two = original.items[1].id
+        val colored = original.color(one,ClipColor.BLUE).color(two,ClipColor.BLUE)
+        val moved = colored.move(one,-1,ClipView.ALL,"ALPHA",ClipColor.BLUE,two)
+        assertEquals(listOf("alpha other","alpha one","hidden","alpha two"),moved.items.map { it.text })
+        assertEquals(listOf("alpha one","alpha two"),moved.visible(ClipView.ALL,ClipSort.MANUAL,"alpha",ClipColor.BLUE).map { it.text })
+        assertSame(colored.items[0],moved.items[0])
+        assertSame(colored.items[2],moved.items[2])
+        assertSame(colored.items[3],moved.items[1])
+        val restored = ClipboardCodec.decode(ClipboardCodec.encode(moved))
+        assertEquals(moved.items.map { it.id },restored.items.map { it.id })
+        assertEquals(moved.items.map { it.expiresAt },restored.items.map { it.expiresAt })
+        assertEquals(moved.items.map { it.color },restored.items.map { it.color })
+    }
+
+    @Test fun filteredMoveRejectsStaleNeighborOrExcludedItem() {
+        val c = ClipboardCollection().add("alpha one",now)!!.add("alpha two",now+1)!!
+            .add("alpha three",now+2)!!.add("hidden",now+3)!!
+        val one = c.items.last().id
+        val two = c.items[2].id
+        val three = c.items[1].id
+        assertSame(c,c.move(one,-1,ClipView.ALL,"alpha",null,three))
+        assertSame(c,c.move(c.items.first().id,1,ClipView.ALL,"alpha"))
+        assertSame(c,c.move(three,-1,ClipView.ALL,"alpha"))
+        val pinned = c.pin(two,true,now+4)!!
+        assertSame(pinned,pinned.move(one,-1,ClipView.RECENT,"alpha",null,two))
+        assertEquals(listOf("hidden","alpha one","alpha two","alpha three"),
+            pinned.move(one,-1,ClipView.RECENT,"alpha",null,three).items.map { it.text })
+    }
+
     @Test fun legacySnapshotMigratesWithoutLosingContentOrOrder() {
         val c=two()
         val bytes=java.io.ByteArrayOutputStream()
