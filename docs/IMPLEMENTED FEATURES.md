@@ -1,5 +1,11 @@
 # Implemented features
 
-Prior exact candidate 370da8b: native Android IME, onboarding, QWERTY and symbols, numeric/phone/date policy, one-shot Shift, deletion, editor actions, hide and switching. Physical device verified only basic lowercase, space, symbols, digit, return and deletion. No network permission; other privacy/accessibility/runtime gates remain open. New Caps Lock source implemented but unqualified; see [runtime evidence](RUNTIME_QA.md). Offline suggestion engine exists in separate drafts and is not live.
+Development source, not a production release:
 
-Explicit Caps Lock toolbar switch and hold diagnostics implemented in source; physical and hosted qualification pending. No successful Caps Lock runtime claimed.
+- Native Android IME and Compose settings, English QWERTY, symbols, numeric/phone/date modes, one-shot Shift and Caps Lock, deletion, space, editor actions, switcher, hide and editor privacy policy.
+- Activity-only encrypted saved clipboard with explicit save/copy, titles, pins, expiry, color, filtering, sorting and manual reordering. No automatic history or sync.
+- Offline practice suggestions and domain vocabulary, explicitly managed personal dictionary, bounded verified starter pack admission and optional separately confirmed external dictionary lookup.
+- Default-off local aggregate layout-switch and Caps Lock counts; no raw typing or network telemetry.
+- Debug-only synthetic composition and word admission experiment; release experiment disabled, general live suggestions not connected.
+
+Exact candidate ef81c1c passed foundation and runtime in [49543220333](https://github.com/GoreeCloud/keyboard/actions/runs/49543220333). Expanded color-filtered reorder and reopen test passed on baeee034 in [49543421735](https://github.com/GoreeCloud/keyboard/actions/runs/49543421735). Older 370da8b physical evidence covered lowercase, space, symbols, digits, return and deletion only. Current release, full physical-device, TalkBack, visual, performance, picker/browser, signing and MIPS acceptance remain incomplete. See [runtime evidence](RUNTIME_QA.md). Historical unqualified checkpoints are retained in the detailed implementation records.
