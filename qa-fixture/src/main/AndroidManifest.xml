@@ -17,5 +17,16 @@
                 <data android:scheme="https"/>
             </intent-filter>
         </activity>
+        <!-- Second entry, so Android has a choice to show instead of opening a sole handler. -->
+        <activity-alias android:name=".QaAlternateReference" android:exported="true"
+            android:label="QA alternate receiver" android:targetActivity=".QaReferenceActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="http"/>
+                <data android:scheme="https"/>
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

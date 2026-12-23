@@ -65,7 +65,7 @@ class KeyboardRuntimeTest {
     // Only system-owned window text is included, and only on a disposable synthetic emulator.
     private fun systemLabels(node: AccessibilityNodeInfo?, labels: MutableList<String>, depth: Int = 0) {
         if (node == null || depth > 8 || labels.size >= 12) return
-        if (node.packageName?.toString() in setOf("android", "com.android.systemui")) {
+        if (node.packageName?.toString() in setOf("android", "com.android.systemui", "com.android.intentresolver")) {
             node.text?.toString()?.take(160)?.takeIf { it.isNotBlank() }?.let { labels.add(it) }
         }
         for (i in 0 until node.childCount) {
@@ -406,17 +406,62 @@ class KeyboardRuntimeTest {
         println("QA checkpoint: oversized dictionary edit rejected, stale review revoked, corrected review cancelled")
     }
 
+    private val fixturePackage = "com.goreecloud.keyboard.qa"
+    private fun webHandlers(): Set<String> = Regex("([A-Za-z0-9_.]+)/[A-Za-z0-9_.$]+").findAll(
+        shell("cmd package query-activities --brief -a android.intent.action.VIEW " +
+            "-c android.intent.category.BROWSABLE -d https://en.wiktionary.org/"))
+        .map { it.groupValues[1] }.toSet()
+
+    // Android opens a default or sole browser without showing a chooser. Cut the
+    // disposable emulator off the network and leave only the synthetic receiver
+    // able to open links, and prove both, before any confirmed lookup is tapped.
+    private fun withoutRealBrowsers(block: () -> Unit) {
+        val airplane = shell("cmd connectivity airplane-mode")
+        val disabled = mutableListOf<String>()
+        try {
+            shell("cmd connectivity airplane-mode enable")
+            await("emulator network disabled") { shell("cmd connectivity airplane-mode") == "enabled" }
+            for (round in 1..5) {
+                val others = webHandlers() - fixturePackage
+                if (others.isEmpty()) break
+                for (pkg in others) {
+                    disabled.add(pkg)
+                    shell("pm disable-user --user 0 $pkg")
+                }
+            }
+            assertEquals("Only the synthetic receiver may handle web links", setOf(fixturePackage), webHandlers())
+            block()
+        } finally {
+            disabled.forEach { shell("pm enable --user 0 $it") }
+            if (airplane == "disabled") shell("cmd connectivity airplane-mode disable")
+        }
+    }
+
     // The system chooser is the only non-product window this test ever touches, and
-    // only its entry for the synthetic receiver. No real browser is ever selected.
+    // only its entries for the synthetic receiver.
     private val chooserPackages = setOf("android", "com.android.intentresolver")
     private fun chooserRoot(): AccessibilityNodeInfo? = freshWindows()
         .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
         .mapNotNull { it.root }
         .firstOrNull { it.packageName?.toString() in chooserPackages }
 
-    private fun chooserReceiver(): AccessibilityNodeInfo? = chooserRoot()?.let { root ->
-        val pkg = root.packageName.toString()
-        match(root, pkg, "QA reference receiver") ?: match(root, pkg, "Keyboard QA fixture")
+    private fun chooserEntry(label: String): AccessibilityNodeInfo? = chooserRoot()?.let { root ->
+        match(root, root.packageName.toString(), label)
+    }
+
+    private fun tapChooserEntry(vararg labels: String): String {
+        var previous: Rect? = null
+        var target: Pair<String, Rect>? = null
+        await("stable synthetic entry in system chooser") {
+            val found = labels.firstNotNullOfOrNull { label -> chooserEntry(label)?.let { label to it } }
+            val bounds = found?.let { Rect().also { r -> it.second.getBoundsInScreen(r) } }?.takeIf { !it.isEmpty }
+            if (found != null && bounds != null && bounds == previous) target = found.first to bounds
+            previous = bounds
+            target != null
+        }
+        val (label, bounds) = requireNotNull(target)
+        tap(bounds, label)
+        return label
     }
 
     private fun reviewLookup(term: String) {
@@ -439,12 +484,16 @@ class KeyboardRuntimeTest {
         }
     }
 
-    private fun browserHandoffScenario() {
+    private fun browserHandoffScenario() = withoutRealBrowsers {
+        val receiver = "QA reference receiver"
+        val grouped = "Keyboard QA fixture"
         QaReferenceActivity.reset()
         // Dismissing the chooser must send nothing and must require a new review.
         reviewLookup("container")
         appButton("Open confirmed lookup")
-        await("system chooser offers the synthetic receiver") { chooserReceiver() != null }
+        await("system chooser offers the synthetic receiver") {
+            chooserEntry(receiver) != null || chooserEntry(grouped) != null
+        }
         shell("input keyevent KEYCODE_BACK")
         await("chooser dismissed") { chooserRoot() == null }
         assertLookupClosed("dismissed chooser")
@@ -453,15 +502,8 @@ class KeyboardRuntimeTest {
         // A term with a space and punctuation also proves the query is encoded.
         reviewLookup("c++ build")
         appButton("Open confirmed lookup")
-        var previous: Rect? = null
-        var target: Rect? = null
-        await("stable synthetic receiver entry in system chooser") {
-            val bounds = chooserReceiver()?.let { Rect().also { r -> it.getBoundsInScreen(r) } }?.takeIf { !it.isEmpty }
-            if (bounds != null && bounds == previous) target = bounds
-            previous = bounds
-            target != null
-        }
-        tap(requireNotNull(target), "synthetic reference receiver")
+        // Android may group both entries under the application name first.
+        if (tapChooserEntry(receiver, grouped) == grouped) tapChooserEntry(receiver)
         await("confirmed lookup delivered") { QaReferenceActivity.snapshot().isNotEmpty() }
         SystemClock.sleep(500)
         val delivered = QaReferenceActivity.snapshot()
