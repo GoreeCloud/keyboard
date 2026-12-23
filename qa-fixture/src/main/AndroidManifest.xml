@@ -6,5 +6,16 @@
         android:label="Keyboard QA fixture" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".QaEditorActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden"/>
+        <!-- Synthetic browser stand-in: receives the confirmed lookup, has no network permission. -->
+        <activity android:name=".QaReferenceActivity" android:exported="true"
+            android:label="QA reference receiver">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="http"/>
+                <data android:scheme="https"/>
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

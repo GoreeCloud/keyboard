@@ -406,6 +406,81 @@ class KeyboardRuntimeTest {
         println("QA checkpoint: oversized dictionary edit rejected, stale review revoked, corrected review cancelled")
     }
 
+    // The system chooser is the only non-product window this test ever touches, and
+    // only its entry for the synthetic receiver. No real browser is ever selected.
+    private val chooserPackages = setOf("android", "com.android.intentresolver")
+    private fun chooserRoot(): AccessibilityNodeInfo? = freshWindows()
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        .mapNotNull { it.root }
+        .firstOrNull { it.packageName?.toString() in chooserPackages }
+
+    private fun chooserReceiver(): AccessibilityNodeInfo? = chooserRoot()?.let { root ->
+        val pkg = root.packageName.toString()
+        match(root, pkg, "QA reference receiver") ?: match(root, pkg, "Keyboard QA fixture")
+    }
+
+    private fun reviewLookup(term: String) {
+        val label = "Dictionary lookup term"
+        appButton("Enable online lookup for this visit")
+        editLookupTerm(term)
+        await("synthetic lookup term accepted") { editableNode(label)?.text?.toString() == term }
+        assertLookupReview("Review online dictionary term", "hand-off term", enabled = true)
+        appButton("Review online dictionary term")
+        appLocate("Look up: $term")
+        appLocate("Destination: en.wiktionary.org")
+        assertTrue("Review alone must not hand anything off", QaReferenceActivity.snapshot().isEmpty())
+    }
+
+    private fun assertLookupClosed(checkpoint: String) {
+        await("$checkpoint: product focused again") { appFocused() && appWindow() != null }
+        appLocate("Enable online lookup for this visit")
+        await("$checkpoint: lookup closed and nothing retained") {
+            appNode("Dictionary lookup term") == null && appNode("Open confirmed lookup") == null
+        }
+    }
+
+    private fun browserHandoffScenario() {
+        QaReferenceActivity.reset()
+        // Dismissing the chooser must send nothing and must require a new review.
+        reviewLookup("container")
+        appButton("Open confirmed lookup")
+        await("system chooser offers the synthetic receiver") { chooserReceiver() != null }
+        shell("input keyevent KEYCODE_BACK")
+        await("chooser dismissed") { chooserRoot() == null }
+        assertLookupClosed("dismissed chooser")
+        assertTrue("Dismissed chooser must not hand off a term", QaReferenceActivity.snapshot().isEmpty())
+
+        // A term with a space and punctuation also proves the query is encoded.
+        reviewLookup("c++ build")
+        appButton("Open confirmed lookup")
+        var previous: Rect? = null
+        var target: Rect? = null
+        await("stable synthetic receiver entry in system chooser") {
+            val bounds = chooserReceiver()?.let { Rect().also { r -> it.getBoundsInScreen(r) } }?.takeIf { !it.isEmpty }
+            if (bounds != null && bounds == previous) target = bounds
+            previous = bounds
+            target != null
+        }
+        tap(requireNotNull(target), "synthetic reference receiver")
+        await("confirmed lookup delivered") { QaReferenceActivity.snapshot().isNotEmpty() }
+        SystemClock.sleep(500)
+        val delivered = QaReferenceActivity.snapshot()
+        assertEquals("Exactly one hand-off", 1, delivered.size)
+        val intent = delivered.single()
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://en.wiktionary.org/wiki/Special:Search?search=c%2B%2B+build", intent.dataString)
+        assertEquals(setOf(Intent.CATEGORY_BROWSABLE), intent.categories.orEmpty())
+        assertEquals("No extras may accompany the term", emptySet<String>(), intent.extras?.keySet().orEmpty())
+        assertNull("No clip data may accompany the term", intent.clipData)
+        assertNull("No selector may accompany the term", intent.selector)
+        assertEquals("No URI grant may accompany the term", 0, intent.flags and
+            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+        shell("input keyevent KEYCODE_BACK")
+        assertLookupClosed("completed hand-off")
+        QaReferenceActivity.reset()
+        println("QA checkpoint: chooser dismissal sent nothing; one confirmed lookup carried only its address")
+    }
+
     private fun assertItem(label: String, syntheticText: String) {
         // A semantic card summary binds ordinal, color, title and payload in
         // one accessible node, including when a tall card crosses the viewport.
@@ -517,6 +592,7 @@ class KeyboardRuntimeTest {
         await("dictionary removal reflected") { appNode("teh") == null }
         println("QA checkpoint: acknowledged personal word persisted and explicitly removed")
         onlineDictionaryScenario()
+        browserHandoffScenario()
         leave()
         onMain { manager.clearPrimaryClip() }
         println("QA checkpoint: clipboard encrypted collection, reorder, color and sensitive rejection")
