@@ -616,6 +616,77 @@ class KeyboardRuntimeTest {
         println("QA checkpoint: picker cancel, altered pack refusal, approved pack install, reopen and reset")
     }
 
+    private fun focusedActivity(): String = shell("dumpsys window").lineSequence()
+        .firstOrNull { it.contains("mFocusedApp=") }?.trim().orEmpty()
+
+    // A new activity would hold no pending review and pass without proving anything,
+    // so require that the very same activity record comes back.
+    private fun interrupt(checkpoint: String, leave: () -> Unit, back: () -> Unit) {
+        val before = focusedActivity()
+        assertTrue("$checkpoint: product activity identified", before.contains("$product/.MainActivity"))
+        leave()
+        await("$checkpoint: product lost focus") { !appFocused() }
+        SystemClock.sleep(500)
+        back()
+        await("$checkpoint: product focused again") { appFocused() && appWindow() != null }
+        assertEquals("$checkpoint: same activity must return", before, focusedActivity())
+    }
+    private fun leaveHome(checkpoint: String, whileAway: () -> Unit = {}) = interrupt(checkpoint,
+        { shell("input keyevent KEYCODE_HOME") },
+        { whileAway(); shell("am start -W -n $product/.MainActivity") })
+
+    private fun assertPackReviewGone(checkpoint: String) {
+        appLocate("Choose dictionary pack file")
+        for (label in listOf("Install verified dictionary pack", "Verify selected pack",
+            "Checking approved edition", "Reviewed bytes match the approved catalog", "Remove Networking pack"))
+            assertNull("$checkpoint: must not remain after leaving: $label", appNode(label))
+        appButton("Open installed dictionary packs")
+        appLocate("No installed packs")
+        appButton("Close dictionary packs")
+    }
+
+    private fun interruptedPackScenario() {
+        // Leave with a verified pack waiting for the install confirmation.
+        QaDocumentsProvider.reset()
+        pickDocument(QaDocumentsProvider.APPROVED)
+        appButton("Verify selected pack")
+        appLocate("Install verified dictionary pack")
+        leaveHome("pending install")
+        assertPackReviewGone("pending install")
+
+        // Leave while the provider is still reading; its late result must be dropped.
+        QaDocumentsProvider.reset()
+        QaDocumentsProvider.hold()
+        try {
+            pickDocument(QaDocumentsProvider.DELAYED)
+            appButton("Verify selected pack")
+            await("held read started") { QaDocumentsProvider.opens() == listOf(QaDocumentsProvider.DELAYED) }
+            assertTrue("Read must still be pending when leaving", QaDocumentsProvider.served().isEmpty())
+            leaveHome("read in progress") {
+                QaDocumentsProvider.release()
+                await("late approved bytes delivered") { QaDocumentsProvider.served() == listOf(QaDocumentsProvider.DELAYED) }
+                SystemClock.sleep(500)
+            }
+            assertPackReviewGone("read in progress")
+        } finally { QaDocumentsProvider.release() }
+        println("QA checkpoint: leaving dropped a pending install and a late read; nothing installed")
+    }
+
+    private fun interruptedLookupScenario() = withoutRealBrowsers(second = false) {
+        QaReferenceActivity.reset()
+        reviewLookup("container")
+        appLocate("Open confirmed lookup")
+        leaveHome("pending lookup")
+        assertLookupClosed("pending lookup")
+        // The notification shade takes focus without pausing the activity.
+        reviewLookup("network")
+        appLocate("Open confirmed lookup")
+        interrupt("shade over pending lookup", { shell("cmd statusbar expand-notifications") }, { shell("cmd statusbar collapse") })
+        assertLookupClosed("shade over pending lookup")
+        assertTrue("Interrupted reviews must not hand off a term", QaReferenceActivity.snapshot().isEmpty())
+        println("QA checkpoint: leaving and focus loss closed pending lookups; nothing handed off")
+    }
+
     // With one web handler Android opens the confirmed address directly, without a chooser.
     private fun browserHandoffScenario() = withoutRealBrowsers(second = false) {
         QaReferenceActivity.reset()
@@ -755,6 +826,12 @@ class KeyboardRuntimeTest {
         leave()
         onMain { manager.clearPrimaryClip() }
         println("QA checkpoint: clipboard encrypted collection, reorder, color and sensitive rejection")
+        // Last, because pressing Home changes what lies behind the product: from here
+        // on, Back no longer returns to the synthetic editor.
+        shell("am start -W -n $product/.MainActivity")
+        await("product foreground for interrupted reviews") { appFocused() }
+        interruptedPackScenario()
+        interruptedLookupScenario()
     }
 
     @Test fun realImeTypingAndPrivacyTransitions() {
