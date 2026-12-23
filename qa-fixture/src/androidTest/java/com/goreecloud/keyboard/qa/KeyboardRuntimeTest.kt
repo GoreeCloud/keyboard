@@ -64,12 +64,12 @@ class KeyboardRuntimeTest {
 
     // Only system-owned window text is included, and only on a disposable synthetic emulator.
     private fun systemLabels(node: AccessibilityNodeInfo?, labels: MutableList<String>, depth: Int = 0) {
-        if (node == null || depth > 8 || labels.size >= 12) return
+        if (node == null || depth > 24 || labels.size >= 24) return
         if (node.packageName?.toString() in setOf("android", "com.android.systemui") + chooserPackages + pickerPackages) {
             node.text?.toString()?.take(160)?.takeIf { it.isNotBlank() }?.let { labels.add(it) }
         }
         for (i in 0 until node.childCount) {
-            if (labels.size >= 12) break
+            if (labels.size >= 24) break
             systemLabels(node.getChild(i), labels, depth + 1)
         }
     }
@@ -544,7 +544,10 @@ class KeyboardRuntimeTest {
         val deadline = SystemClock.uptimeMillis() + 3_000
         while (systemEntry(pickerPackages, listOf(name)) == null && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(150)
         if (systemEntry(pickerPackages, listOf(name)) == null) {
-            tapSystemEntry(pickerPackages, listOf("Show roots"))
+            // The start page usually offers the source directly. Opening the side
+            // menu as well would put a second, covered entry behind it.
+            if (systemEntry(pickerPackages, listOf(QaDocumentsProvider.TITLE)) == null)
+                tapSystemEntry(pickerPackages, listOf("Show roots"))
             tapSystemEntry(pickerPackages, listOf(QaDocumentsProvider.TITLE))
         }
         tapSystemEntry(pickerPackages, listOf(name))
