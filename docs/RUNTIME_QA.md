@@ -77,6 +77,8 @@ The fixture now resolves the owning control from its label and reads state there
 ### December 23 — browser hand-off: first run opened the emulator's browser
 Run 51291691687 (`c176e6d`) passed foundation and every earlier runtime check, then failed waiting for the system chooser. The emulator's own browser (`org.chromium.webview_shell`) was in front: Android opened it directly instead of showing a chooser. The runner had network access, so the synthetic word `container` was probably requested from Wiktionary. No personal data or personal device was involved. The test had wrongly assumed that a chooser always appears.
 
-The scenario now turns on airplane mode, disables every other web-link handler on the disposable emulator, and asserts that only the synthetic receiver remains before anything is confirmed. Both settings are restored afterwards. The fixture offers two entries so that Android has a choice to show.
+The scenario now turns on airplane mode, disables every other web-link handler on the disposable emulator, and asserts that only the synthetic receiver remains before anything is confirmed. Both settings are restored afterwards.
+
+Run 51294552266 (`d3e890b`) confirmed the isolation: only the synthetic receiver opened, with the emulator offline. It failed because two entries in one fixture app still did not produce a chooser. The scenario now checks the direct hand-off: a cancelled review sends nothing, and one confirmed term arrives as exactly one encoded address with no extra data. Chooser dismissal needs two independent browser apps and stays open.
 
 Product behavior to note: a chooser is not a second consent step. On a device with one browser or a default browser, Android can open the confirmed address immediately. The in-app review and "Open confirmed lookup" are the consent.

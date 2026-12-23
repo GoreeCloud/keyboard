@@ -437,33 +437,6 @@ class KeyboardRuntimeTest {
         }
     }
 
-    // The system chooser is the only non-product window this test ever touches, and
-    // only its entries for the synthetic receiver.
-    private val chooserPackages = setOf("android", "com.android.intentresolver")
-    private fun chooserRoot(): AccessibilityNodeInfo? = freshWindows()
-        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-        .mapNotNull { it.root }
-        .firstOrNull { it.packageName?.toString() in chooserPackages }
-
-    private fun chooserEntry(label: String): AccessibilityNodeInfo? = chooserRoot()?.let { root ->
-        match(root, root.packageName.toString(), label)
-    }
-
-    private fun tapChooserEntry(vararg labels: String): String {
-        var previous: Rect? = null
-        var target: Pair<String, Rect>? = null
-        await("stable synthetic entry in system chooser") {
-            val found = labels.firstNotNullOfOrNull { label -> chooserEntry(label)?.let { label to it } }
-            val bounds = found?.let { Rect().also { r -> it.second.getBoundsInScreen(r) } }?.takeIf { !it.isEmpty }
-            if (found != null && bounds != null && bounds == previous) target = found.first to bounds
-            previous = bounds
-            target != null
-        }
-        val (label, bounds) = requireNotNull(target)
-        tap(bounds, label)
-        return label
-    }
-
     private fun reviewLookup(term: String) {
         val label = "Dictionary lookup term"
         appButton("Enable online lookup for this visit")
@@ -484,26 +457,21 @@ class KeyboardRuntimeTest {
         }
     }
 
+    // With one web handler Android opens the confirmed address directly, without a
+    // chooser. Chooser dismissal needs two independent browser apps and is not covered.
     private fun browserHandoffScenario() = withoutRealBrowsers {
-        val receiver = "QA reference receiver"
-        val grouped = "Keyboard QA fixture"
         QaReferenceActivity.reset()
-        // Dismissing the chooser must send nothing and must require a new review.
+        // Cancelling a reviewed term must send nothing and must require a new review.
         reviewLookup("container")
-        appButton("Open confirmed lookup")
-        await("system chooser offers the synthetic receiver") {
-            chooserEntry(receiver) != null || chooserEntry(grouped) != null
-        }
-        shell("input keyevent KEYCODE_BACK")
-        await("chooser dismissed") { chooserRoot() == null }
-        assertLookupClosed("dismissed chooser")
-        assertTrue("Dismissed chooser must not hand off a term", QaReferenceActivity.snapshot().isEmpty())
+        appButton("Cancel online lookup")
+        await("cancelled review removed") { appNode("Open confirmed lookup") == null }
+        appButton("Enable online lookup for this visit")
+        assertLookupClosed("cancelled review")
+        assertTrue("Cancelled review must not hand off a term", QaReferenceActivity.snapshot().isEmpty())
 
         // A term with a space and punctuation also proves the query is encoded.
         reviewLookup("c++ build")
         appButton("Open confirmed lookup")
-        // Android may group both entries under the application name first.
-        if (tapChooserEntry(receiver, grouped) == grouped) tapChooserEntry(receiver)
         await("confirmed lookup delivered") { QaReferenceActivity.snapshot().isNotEmpty() }
         SystemClock.sleep(500)
         val delivered = QaReferenceActivity.snapshot()
@@ -520,7 +488,7 @@ class KeyboardRuntimeTest {
         shell("input keyevent KEYCODE_BACK")
         assertLookupClosed("completed hand-off")
         QaReferenceActivity.reset()
-        println("QA checkpoint: chooser dismissal sent nothing; one confirmed lookup carried only its address")
+        println("QA checkpoint: cancelled review sent nothing; one confirmed lookup carried only its address")
     }
 
     private fun assertItem(label: String, syntheticText: String) {
