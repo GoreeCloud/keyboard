@@ -65,7 +65,7 @@ class KeyboardRuntimeTest {
     // Only system-owned window text is included, and only on a disposable synthetic emulator.
     private fun systemLabels(node: AccessibilityNodeInfo?, labels: MutableList<String>, depth: Int = 0) {
         if (node == null || depth > 8 || labels.size >= 12) return
-        if (node.packageName?.toString() in setOf("android", "com.android.systemui", "com.android.intentresolver")) {
+        if (node.packageName?.toString() in setOf("android", "com.android.systemui") + chooserPackages + pickerPackages) {
             node.text?.toString()?.take(160)?.takeIf { it.isNotBlank() }?.let { labels.add(it) }
         }
         for (i in 0 until node.childCount) {
@@ -407,6 +407,19 @@ class KeyboardRuntimeTest {
     }
 
     private val fixturePackage = "com.goreecloud.keyboard.qa"
+    private val chooserPackages = setOf("com.android.intentresolver")
+    private val pickerPackages = setOf("com.android.documentsui", "com.google.android.documentsui")
+    private val secondPackage: String get() = instrumentation.context.packageName
+    private fun enableSecondBrowser(enabled: Boolean) {
+        automation.adoptShellPermissionIdentity("android.permission.CHANGE_COMPONENT_ENABLED_STATE")
+        try {
+            instrumentation.targetContext.packageManager.setComponentEnabledSetting(
+                android.content.ComponentName(secondPackage, "com.goreecloud.keyboard.qa.QaSecondBrowserActivity"),
+                if (enabled) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP)
+        } finally { automation.dropShellPermissionIdentity() }
+    }
     private fun webHandlers(): Set<String> = Regex("([A-Za-z0-9_.]+)/[A-Za-z0-9_.$]+").findAll(
         shell("cmd package query-activities --brief -a android.intent.action.VIEW " +
             "-c android.intent.category.BROWSABLE -d https://en.wiktionary.org/"))
@@ -415,23 +428,30 @@ class KeyboardRuntimeTest {
     // Android opens a default or sole browser without showing a chooser. Cut the
     // disposable emulator off the network and leave only the synthetic receiver
     // able to open links, and prove both, before any confirmed lookup is tapped.
-    private fun withoutRealBrowsers(block: () -> Unit) {
+    private fun withoutRealBrowsers(second: Boolean, block: () -> Unit) {
         val airplane = shell("cmd connectivity airplane-mode")
+        val expected = if (second) setOf(fixturePackage, secondPackage) else setOf(fixturePackage)
         val disabled = mutableListOf<String>()
         try {
             shell("cmd connectivity airplane-mode enable")
             await("emulator network disabled") { shell("cmd connectivity airplane-mode") == "enabled" }
+            enableSecondBrowser(second)
             for (round in 1..5) {
-                val others = webHandlers() - fixturePackage
+                val others = webHandlers() - expected
                 if (others.isEmpty()) break
                 for (pkg in others) {
                     disabled.add(pkg)
                     shell("pm disable-user --user 0 $pkg")
                 }
             }
-            assertEquals("Only the synthetic receiver may handle web links", setOf(fixturePackage), webHandlers())
+            // Default-browser changes settle asynchronously; the assertion below still decides.
+            val deadline = SystemClock.uptimeMillis() + 10_000
+            while (webHandlers() != expected && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(250)
+            assertEquals("Only synthetic receivers may handle web links; default browser: " +
+                shell("cmd role get-role-holders android.app.role.BROWSER"), expected, webHandlers())
             block()
         } finally {
+            enableSecondBrowser(false)
             disabled.forEach { shell("pm enable --user 0 $it") }
             if (airplane == "disabled") shell("cmd connectivity airplane-mode disable")
         }
@@ -457,9 +477,127 @@ class KeyboardRuntimeTest {
         }
     }
 
-    // With one web handler Android opens the confirmed address directly, without a
-    // chooser. Chooser dismissal needs two independent browser apps and is not covered.
-    private fun browserHandoffScenario() = withoutRealBrowsers {
+    private fun systemEntry(packages: Set<String>, labels: List<String>): AccessibilityNodeInfo? = freshWindows()
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNull { it.root }
+        .filter { it.packageName?.toString() in packages }
+        .firstNotNullOfOrNull { root -> labels.firstNotNullOfOrNull { match(root, root.packageName.toString(), it) } }
+
+    private fun tapSystemEntry(packages: Set<String>, labels: List<String>) {
+        var previous: Rect? = null
+        var target: Rect? = null
+        await("stable system entry: ${labels.first()}") {
+            val bounds = systemEntry(packages, labels)?.let { Rect().also { r -> it.getBoundsInScreen(r) } }?.takeIf { !it.isEmpty }
+            if (bounds != null && bounds == previous) target = bounds
+            previous = bounds
+            target != null
+        }
+        tap(requireNotNull(target), labels.first())
+    }
+
+    private fun assertOneDelivery(address: String) {
+        await("confirmed lookup delivered") { QaReferenceActivity.snapshot().isNotEmpty() }
+        SystemClock.sleep(500)
+        val delivered = QaReferenceActivity.snapshot()
+        assertEquals("Exactly one hand-off", 1, delivered.size)
+        val intent = delivered.single()
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(address, intent.dataString)
+        assertEquals(setOf(Intent.CATEGORY_BROWSABLE), intent.categories.orEmpty())
+        assertEquals("No extras may accompany the term", emptySet<String>(), intent.extras?.keySet().orEmpty())
+        assertNull("No clip data may accompany the term", intent.clipData)
+        assertNull("No selector may accompany the term", intent.selector)
+        assertEquals("No URI grant may accompany the term", 0, intent.flags and
+            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+    }
+
+    // Two independent browser packages and no default: Android must show its chooser.
+    private fun chooserScenario() = withoutRealBrowsers(second = true) {
+        val first = listOf("QA reference receiver", "Keyboard QA fixture")
+        val second = listOf("QA second browser", "Tests for com.goreecloud.keyboard.qa")
+        fun chooserReady() = await("chooser offers both synthetic browsers") {
+            systemEntry(chooserPackages, first) != null && systemEntry(chooserPackages, second) != null
+        }
+        QaReferenceActivity.reset()
+        reviewLookup("container")
+        appButton("Open confirmed lookup")
+        chooserReady()
+        shell("input keyevent KEYCODE_BACK")
+        assertLookupClosed("dismissed chooser")
+        assertTrue("Dismissed chooser must not hand off a term", QaReferenceActivity.snapshot().isEmpty())
+        reviewLookup("network")
+        appButton("Open confirmed lookup")
+        chooserReady()
+        tapSystemEntry(chooserPackages, first)
+        assertOneDelivery("https://en.wiktionary.org/wiki/Special:Search?search=network")
+        shell("input keyevent KEYCODE_BACK")
+        assertLookupClosed("chosen browser")
+        QaReferenceActivity.reset()
+        println("QA checkpoint: chooser dismissal sent nothing; chosen browser received one address")
+    }
+
+    private fun pickDocument(name: String) {
+        appButton("Choose dictionary pack file")
+        await("system document picker shown") {
+            systemEntry(pickerPackages, listOf(name, "Show roots")) != null
+        }
+        // The picker can reopen in the last folder; allow it to load before navigating.
+        val deadline = SystemClock.uptimeMillis() + 3_000
+        while (systemEntry(pickerPackages, listOf(name)) == null && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(150)
+        if (systemEntry(pickerPackages, listOf(name)) == null) {
+            tapSystemEntry(pickerPackages, listOf("Show roots"))
+            tapSystemEntry(pickerPackages, listOf(QaDocumentsProvider.TITLE))
+        }
+        tapSystemEntry(pickerPackages, listOf(name))
+        appLocate("File selected; review before installation")
+    }
+
+    private fun documentPickerScenario() {
+        val install = "Install verified dictionary pack"
+        val verify = "Verify selected pack"
+        val installed = "Remove Networking pack"
+        QaDocumentsProvider.reset()
+        // Leaving the picker without a file must select and read nothing.
+        appButton("Choose dictionary pack file")
+        await("system document picker shown") { systemEntry(pickerPackages, listOf("Show roots")) != null }
+        repeat(3) {
+            if (!appFocused()) { shell("input keyevent KEYCODE_BACK"); SystemClock.sleep(700) }
+        }
+        appLocate("No supported file selected")
+        assertNull("Cancelled picker must not offer verification", appNode(verify))
+        assertTrue("Cancelled picker must not read a file", QaDocumentsProvider.opens().isEmpty())
+
+        // An altered but well formed pack is read only on request, then refused.
+        pickDocument(QaDocumentsProvider.ALTERED)
+        assertTrue("Selection alone must not read the file", QaDocumentsProvider.opens().isEmpty())
+        appButton(verify)
+        appLocate("File unavailable or not an approved edition. Nothing installed.")
+        assertEquals(listOf(QaDocumentsProvider.ALTERED), QaDocumentsProvider.opens())
+        assertNull("Refused pack must not be installable", appNode(install))
+        appLocate("No installed packs")
+
+        // The approved pack installs only after a separate confirmation, and persists.
+        QaDocumentsProvider.reset()
+        pickDocument(QaDocumentsProvider.APPROVED)
+        assertTrue("Selection alone must not read the file", QaDocumentsProvider.opens().isEmpty())
+        appButton(verify)
+        appLocate("Reviewed bytes match the approved catalog")
+        assertEquals(listOf(QaDocumentsProvider.APPROVED), QaDocumentsProvider.opens())
+        assertNull("Verification alone must not install", appNode(installed))
+        appButton(install)
+        appLocate("Verified dictionary collection saved locally")
+        appLocate(installed)
+        appButton("Close dictionary packs")
+        appButton("Open installed dictionary packs")
+        appLocate(installed)
+        appButton("Reset installed dictionary packs")
+        appButton("Confirm pack reset")
+        appLocate("Installed packs cleared")
+        assertEquals("One read for one verification", 1, QaDocumentsProvider.opens().size)
+        println("QA checkpoint: picker cancel, altered pack refusal, approved pack install, reopen and reset")
+    }
+
+    // With one web handler Android opens the confirmed address directly, without a chooser.
+    private fun browserHandoffScenario() = withoutRealBrowsers(second = false) {
         QaReferenceActivity.reset()
         // Cancelling a reviewed term must send nothing and must require a new review.
         reviewLookup("container")
@@ -472,19 +610,7 @@ class KeyboardRuntimeTest {
         // A term with a space and punctuation also proves the query is encoded.
         reviewLookup("c++ build")
         appButton("Open confirmed lookup")
-        await("confirmed lookup delivered") { QaReferenceActivity.snapshot().isNotEmpty() }
-        SystemClock.sleep(500)
-        val delivered = QaReferenceActivity.snapshot()
-        assertEquals("Exactly one hand-off", 1, delivered.size)
-        val intent = delivered.single()
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals("https://en.wiktionary.org/wiki/Special:Search?search=c%2B%2B+build", intent.dataString)
-        assertEquals(setOf(Intent.CATEGORY_BROWSABLE), intent.categories.orEmpty())
-        assertEquals("No extras may accompany the term", emptySet<String>(), intent.extras?.keySet().orEmpty())
-        assertNull("No clip data may accompany the term", intent.clipData)
-        assertNull("No selector may accompany the term", intent.selector)
-        assertEquals("No URI grant may accompany the term", 0, intent.flags and
-            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+        assertOneDelivery("https://en.wiktionary.org/wiki/Special:Search?search=c%2B%2B+build")
         shell("input keyevent KEYCODE_BACK")
         assertLookupClosed("completed hand-off")
         QaReferenceActivity.reset()
@@ -602,6 +728,9 @@ class KeyboardRuntimeTest {
         await("dictionary removal reflected") { appNode("teh") == null }
         println("QA checkpoint: acknowledged personal word persisted and explicitly removed")
         onlineDictionaryScenario()
+        documentPickerScenario()
+        // Chooser first: a sole browser can become the default, which hides the chooser.
+        chooserScenario()
         browserHandoffScenario()
         leave()
         onMain { manager.clearPrimaryClip() }
