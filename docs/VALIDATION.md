@@ -14,3 +14,19 @@ Exercise setup and keyboard selection, actual text commit, deletion/selection, e
 
 ## Hosted CI provisioning correction
 First GitHub run 47508284203 failed before application compilation: sdkmanager was not available. The workflow now uses pinned MIT-licensed android-actions/setup-android v4.0.4 (be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd), reviewed action metadata and installer source, before installing SDK packages. The local APK and runtime source are unchanged; remote rerun outcome remains separate.
+
+## Dependency vulnerability review — December 23, 2026
+Source `175f0d3`. I resolved the actual Gradle dependency graphs and checked every exact version against OSV and the GitHub Advisory Database. A known-vulnerable `log4j-core` 2.14.1 was found by both, so an empty result was not a failed query.
+
+| Scope | Artifacts | Known advisories before | After |
+| --- | --- | --- | --- |
+| Shipped in the release app | 87 | 0 | 0 |
+| Fixture and instrumentation | 19 | 0 | 0 |
+| Build tools (root plugin classpath) | 149 | 50 in 13 packages | 1 |
+| Pinned GitHub Actions | 6 | 0 | 0 |
+
+The build-tool findings came from versions requested by the Android Gradle plugin: Netty, Bouncy Castle, Guava, Commons Compress, jose4j and JDOM. None of them ship in the app. The root build now requires fixed releases of the same libraries. The debug app was built from the same source with the old and the new build tools: all 108 files in the two packages are identical, signatures aside. All 201 unit tests and lint pass.
+
+**Open:** `GHSA-r937-wjx7-w2jp` (CVE-2026-53914, medium), unsafe deserialization in the Kotlin build cache. It is fixed from Kotlin 2.4.20. This project configures no remote build cache, and hosted builds start clean, so exposure is limited to someone who can already write to the local cache. Moving to a fixed compiler changes the app's own bytecode and needs its own qualification.
+
+**Not covered:** tools that the Android plugin resolves separately, such as lint; the Gradle distribution, JDK and Android SDK; undisclosed problems; and the app's own code. This is not a release clearance. Repeat it on the exact release revision.
