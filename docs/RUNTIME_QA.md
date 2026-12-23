@@ -102,3 +102,5 @@ On a OnePlus Nord N200 (Android 17, landscape), a debug build of `3578b80` left 
 
 ### December 23 — dependency cache after a Maven Central rate limit
 Run 51403345518 (`e51d88f`) failed in foundation: Maven Central answered 429 Too Many Requests, and all three attempts of the bounded retry met the same limit. Nothing was compiled, so it says nothing about the code. The workflow downloaded every dependency again on each run. The foundation job now uses the Gradle cache built into the already pinned `actions/setup-java`; no new action is added. The key covers all Gradle build files, there is no fallback to an older cache, and only a successful job saves one. GitHub keeps pull request caches separate, so a new pull request still downloads once until `main` has a cache of its own.
+
+The rate-limited run passed both jobs on its second attempt, on the same commit. The first run with the cache, 51409619593 (`61784c5`), passed both jobs and saved about 686 MB. A run that restores it is recorded in the pull request.
