@@ -68,3 +68,8 @@ Local isolated Android 36 x86_64 Pixel 6 AVD with KVM/SwiftShader, 3 GiB RAM, tw
 
 ### Hosted runtime gate passed
 Exact draft PR #14 head a93cc57b98dd4cb8c1a3593610490001f6b00898, run 48341123730: foundation and runtime both completed successfully. This independently confirms the complete local real-touch scenario and the accessibility-cache correction on the configured Android 36 emulator. Preserve existing acceptance assertions. New feature branches require independent qualification; this is not physical-device or stable-release approval.
+
+### December 23 — dictionary review state read from the wrong accessibility node
+Runs 49543912085, 49545469112 and 49547466206 failed at the empty-term check of the online dictionary review button. The last run reported `enabled=true, clickable=false, clickAction=false`. Root cause, confirmed in the published Compose sources (`ui` 1.9.4 `SemanticsNode.emitFakeNodes`, `foundation` 1.9.4 `AbstractClickableNode`): a merging control that has children publishes its `contentDescription` on a synthetic child node. That child always reports enabled and never clickable. The real button is its parent, which keeps a click handler, reports disabled and withholds the click action. The product was correct; the test read the wrong node. Viewport instability, suspected earlier, was not the cause.
+
+The fixture now resolves the owning control from its label and reads state there. The disabled checks for the empty and oversized terms are kept, and a new positive check requires the same button to report enabled for a valid term, so the test must tell the two states apart. The editable field is resolved the same way. No product code, retry of a touch or edit, or validation rule changed.
