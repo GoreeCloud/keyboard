@@ -65,7 +65,7 @@ class KeyboardRuntimeTest {
     // Only system-owned window text is included, and only on a disposable synthetic emulator.
     private fun systemLabels(node: AccessibilityNodeInfo?, labels: MutableList<String>, depth: Int = 0) {
         if (node == null || depth > 8 || labels.size >= 12) return
-        if (node.packageName?.toString() in setOf("android", "com.android.systemui")) {
+        if (node.packageName?.toString() in setOf("android", "com.android.systemui", "com.android.intentresolver")) {
             node.text?.toString()?.take(160)?.takeIf { it.isNotBlank() }?.let { labels.add(it) }
         }
         for (i in 0 until node.childCount) {
@@ -406,6 +406,91 @@ class KeyboardRuntimeTest {
         println("QA checkpoint: oversized dictionary edit rejected, stale review revoked, corrected review cancelled")
     }
 
+    private val fixturePackage = "com.goreecloud.keyboard.qa"
+    private fun webHandlers(): Set<String> = Regex("([A-Za-z0-9_.]+)/[A-Za-z0-9_.$]+").findAll(
+        shell("cmd package query-activities --brief -a android.intent.action.VIEW " +
+            "-c android.intent.category.BROWSABLE -d https://en.wiktionary.org/"))
+        .map { it.groupValues[1] }.toSet()
+
+    // Android opens a default or sole browser without showing a chooser. Cut the
+    // disposable emulator off the network and leave only the synthetic receiver
+    // able to open links, and prove both, before any confirmed lookup is tapped.
+    private fun withoutRealBrowsers(block: () -> Unit) {
+        val airplane = shell("cmd connectivity airplane-mode")
+        val disabled = mutableListOf<String>()
+        try {
+            shell("cmd connectivity airplane-mode enable")
+            await("emulator network disabled") { shell("cmd connectivity airplane-mode") == "enabled" }
+            for (round in 1..5) {
+                val others = webHandlers() - fixturePackage
+                if (others.isEmpty()) break
+                for (pkg in others) {
+                    disabled.add(pkg)
+                    shell("pm disable-user --user 0 $pkg")
+                }
+            }
+            assertEquals("Only the synthetic receiver may handle web links", setOf(fixturePackage), webHandlers())
+            block()
+        } finally {
+            disabled.forEach { shell("pm enable --user 0 $it") }
+            if (airplane == "disabled") shell("cmd connectivity airplane-mode disable")
+        }
+    }
+
+    private fun reviewLookup(term: String) {
+        val label = "Dictionary lookup term"
+        appButton("Enable online lookup for this visit")
+        editLookupTerm(term)
+        await("synthetic lookup term accepted") { editableNode(label)?.text?.toString() == term }
+        assertLookupReview("Review online dictionary term", "hand-off term", enabled = true)
+        appButton("Review online dictionary term")
+        appLocate("Look up: $term")
+        appLocate("Destination: en.wiktionary.org")
+        assertTrue("Review alone must not hand anything off", QaReferenceActivity.snapshot().isEmpty())
+    }
+
+    private fun assertLookupClosed(checkpoint: String) {
+        await("$checkpoint: product focused again") { appFocused() && appWindow() != null }
+        appLocate("Enable online lookup for this visit")
+        await("$checkpoint: lookup closed and nothing retained") {
+            appNode("Dictionary lookup term") == null && appNode("Open confirmed lookup") == null
+        }
+    }
+
+    // With one web handler Android opens the confirmed address directly, without a
+    // chooser. Chooser dismissal needs two independent browser apps and is not covered.
+    private fun browserHandoffScenario() = withoutRealBrowsers {
+        QaReferenceActivity.reset()
+        // Cancelling a reviewed term must send nothing and must require a new review.
+        reviewLookup("container")
+        appButton("Cancel online lookup")
+        await("cancelled review removed") { appNode("Open confirmed lookup") == null }
+        appButton("Enable online lookup for this visit")
+        assertLookupClosed("cancelled review")
+        assertTrue("Cancelled review must not hand off a term", QaReferenceActivity.snapshot().isEmpty())
+
+        // A term with a space and punctuation also proves the query is encoded.
+        reviewLookup("c++ build")
+        appButton("Open confirmed lookup")
+        await("confirmed lookup delivered") { QaReferenceActivity.snapshot().isNotEmpty() }
+        SystemClock.sleep(500)
+        val delivered = QaReferenceActivity.snapshot()
+        assertEquals("Exactly one hand-off", 1, delivered.size)
+        val intent = delivered.single()
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://en.wiktionary.org/wiki/Special:Search?search=c%2B%2B+build", intent.dataString)
+        assertEquals(setOf(Intent.CATEGORY_BROWSABLE), intent.categories.orEmpty())
+        assertEquals("No extras may accompany the term", emptySet<String>(), intent.extras?.keySet().orEmpty())
+        assertNull("No clip data may accompany the term", intent.clipData)
+        assertNull("No selector may accompany the term", intent.selector)
+        assertEquals("No URI grant may accompany the term", 0, intent.flags and
+            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+        shell("input keyevent KEYCODE_BACK")
+        assertLookupClosed("completed hand-off")
+        QaReferenceActivity.reset()
+        println("QA checkpoint: cancelled review sent nothing; one confirmed lookup carried only its address")
+    }
+
     private fun assertItem(label: String, syntheticText: String) {
         // A semantic card summary binds ordinal, color, title and payload in
         // one accessible node, including when a tall card crosses the viewport.
@@ -517,6 +602,7 @@ class KeyboardRuntimeTest {
         await("dictionary removal reflected") { appNode("teh") == null }
         println("QA checkpoint: acknowledged personal word persisted and explicitly removed")
         onlineDictionaryScenario()
+        browserHandoffScenario()
         leave()
         onMain { manager.clearPrimaryClip() }
         println("QA checkpoint: clipboard encrypted collection, reorder, color and sensitive rejection")
