@@ -82,3 +82,11 @@ The scenario now turns on airplane mode, disables every other web-link handler o
 Run 51294552266 (`d3e890b`) confirmed the isolation: only the synthetic receiver opened, with the emulator offline. It failed because two entries in one fixture app still did not produce a chooser. The scenario now checks the direct hand-off: a cancelled review sends nothing, and one confirmed term arrives as exactly one encoded address with no extra data. Chooser dismissal needs two independent browser apps and stays open.
 
 Product behavior to note: a chooser is not a second consent step. On a device with one browser or a default browser, Android can open the confirmed address immediately. The in-app review and "Open confirmed lookup" are the consent.
+
+### December 23 — browser chooser and system document picker
+The fixture gains two test-only parts. A second synthetic browser lives in the separate instrumentation package and is enabled only while the chooser is tested, because Android skips the chooser when there is one browser or a default browser. A synthetic document provider serves one approved dictionary pack and one altered copy through the real system picker, and counts every read.
+
+The scenario covers leaving the picker without a file, selecting without reading, refusing an altered but well-formed pack, installing the approved pack after a separate confirmation, reopening and resetting it, dismissing the chooser, and choosing a browser. Third-party document providers, real browsers and physical devices are not covered.
+
+- Run 51305997356 (`7504e10`): cancelling the picker passed. The test then tapped a source entry covered by the side menu and timed out. This was a navigation error in the test. It now uses the entry on the picker's start page.
+- Run 51310218434 (`3a16b54`): foundation passed. The hosted emulator never reached a stable home screen, so nothing was installed and the scenario did not run. This is an environment failure, not a result.
