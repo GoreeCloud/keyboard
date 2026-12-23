@@ -99,3 +99,8 @@ Run 51326352046 (`726c355`) passed all four interruptions, then failed on the sc
 
 ### December 23 — text box hidden behind the keyboard, found on a physical phone
 On a OnePlus Nord N200 (Android 17, landscape), a debug build of `3578b80` left the practice text box hidden when it was low on the screen and the keyboard opened. The box measured 671 to 908 of 1080 pixels before, and the keyboard then covered everything below 390. Hosted QA had not caught it because it types into a separate editor app. The settings activity did not declare a resize mode; it now uses `adjustResize`. A new scenario starts with the box low on the screen and requires it to end up above the keyboard. The fix still needs confirmation on the phone.
+
+### December 23 — dependency cache after a Maven Central rate limit
+Run 51403345518 (`e51d88f`) failed in foundation: Maven Central answered 429 Too Many Requests, and all three attempts of the bounded retry met the same limit. Nothing was compiled, so it says nothing about the code. The workflow downloaded every dependency again on each run. The foundation job now uses the Gradle cache built into the already pinned `actions/setup-java`; no new action is added. The key covers all Gradle build files, there is no fallback to an older cache, and only a successful job saves one. GitHub keeps pull request caches separate, so a new pull request still downloads once until `main` has a cache of its own.
+
+The rate-limited run passed both jobs on its second attempt, on the same commit. The first run with the cache, 51409619593 (`61784c5`), passed both jobs and saved about 686 MB. A run that restores it is recorded in the pull request.
