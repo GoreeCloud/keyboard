@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 
 /** The browser handles all connectivity. Only an explicit confirmed term leaves the activity. */
 internal class OnlineDictionaryPanel(
@@ -54,8 +57,10 @@ internal class OnlineDictionaryPanel(
         Text("Online dictionaries", style = MaterialTheme.typography.titleMedium)
         Text("Optional browser lookup. Off by default; offline typing and dictionaries still work.")
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text("Enable online lookup for this visit", Modifier.weight(1f))
-            Switch(checked = enabled, onCheckedChange = {
+            Text("Enable online lookup for this visit", Modifier.weight(1f).clearAndSetSemantics { })
+            Switch(checked = enabled,
+                modifier = Modifier.semantics { contentDescription = "Enable online lookup for this visit" },
+                onCheckedChange = {
                 if (it) { lookup.setEnabled(true); enabled = lookup.enabled }
                 else close()
             })
@@ -74,7 +79,7 @@ internal class OnlineDictionaryPanel(
                 draft = lookup.editTerm(it)
                 offer = null
                 status = ""
-            }, Modifier.fillMaxWidth(), singleLine = true,
+            }, Modifier.fillMaxWidth().semantics { contentDescription = "Dictionary lookup term" }, singleLine = true,
                 isError = draft.rejectedForLength,
                 label = { Text("Enter a lookup term") },
                 supportingText = {
@@ -83,6 +88,7 @@ internal class OnlineDictionaryPanel(
                 })
             Text("Only the confirmed term is sent to the selected site by your browser. The site and browser may retain it. Never enter passwords, codes or private information.")
             OutlinedButton(enabled = !draft.rejectedForLength && OnlineDictionaryLookup.validTerm(draft.term) != null,
+                modifier = Modifier.semantics { contentDescription = "Review online dictionary term" },
                 onClick = { offer = lookup.request(provider, draft.term, explicit = true) }) {
                 Text("Review online lookup")
             }

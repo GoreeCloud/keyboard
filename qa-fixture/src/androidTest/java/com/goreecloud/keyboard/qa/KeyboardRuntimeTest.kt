@@ -296,6 +296,116 @@ class KeyboardRuntimeTest {
         tap(requireNotNull(target), label)
     }
 
+    // Compose publishes the contentDescription of a merging control that has
+    // children on a synthetic child node (SemanticsNode.emitFakeNodes, ui 1.9.4).
+    // That child always reports enabled and never clickable, so control state must
+    // be read from the owning control, never from the node that carries the label.
+    private fun owner(label: AccessibilityNodeInfo?, accept: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+        val inside = Rect().also { (label ?: return null).getBoundsInScreen(it) }
+        var current = label
+        repeat(3) {
+            val candidate = current ?: return null
+            if (candidate.packageName?.toString() != product) return null
+            val area = Rect().also { r -> candidate.getBoundsInScreen(r) }
+            if (accept(candidate) && area.contains(inside.centerX(), inside.centerY())) return candidate
+            current = candidate.parent
+        }
+        return null
+    }
+
+    // appLocate can observe a control during an in-flight scroll. Settle the
+    // viewport before checking its state; only navigation may be repeated.
+    // Never reissue a review, toggle or text edit after a failed assertion.
+    // A disabled Compose button keeps its click handler (isClickable) but reports
+    // disabled and withholds ACTION_CLICK; an enabled one reports both.
+    private fun assertLookupReview(label: String, checkpoint: String, enabled: Boolean) {
+        var lastState = "not observed"
+        var previous: Rect? = null
+        var stable: AccessibilityNodeInfo? = null
+        repeat(3) {
+            if (stable == null) {
+                appLocate(label)
+                val deadline = SystemClock.uptimeMillis() + 2_000
+                while (stable == null && SystemClock.uptimeMillis() < deadline) {
+                    val window = if (appFocused()) appWindow() else null
+                    val node = window?.let { owner(match(it.root, product, label)) { n -> n.isClickable } }
+                    val bounds = node?.let { Rect().also { r -> it.getBoundsInScreen(r) } }
+                    // Only fixed control labels and boolean state are included.
+                    lastState = if (node == null) "no owning control in focused product" else
+                        "enabled=${node.isEnabled}, clickable=${node.isClickable}, " +
+                            "clickAction=${node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }}, bounds=$bounds"
+                    val visible = bounds?.takeIf { !it.isEmpty && window != null &&
+                        window.bounds.contains(it.centerX(), it.centerY()) }
+                    if (node != null && visible != null && visible == previous) stable = node
+                    previous = visible
+                    if (stable == null) SystemClock.sleep(150)
+                }
+                previous = null
+            }
+        }
+        assertNotNull("$checkpoint: review control did not settle; $lastState", stable)
+        val control = requireNotNull(stable)
+        assertEquals("$checkpoint: review control enabled state; $lastState", enabled, control.isEnabled)
+        assertEquals("$checkpoint: review control click action; $lastState", enabled,
+            control.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+        println("QA checkpoint: $checkpoint review control enabled=$enabled verified")
+    }
+
+    private fun editableNode(label: String): AccessibilityNodeInfo? = owner(appNode(label)) { it.isEditable }
+
+    private fun editLookupTerm(value: String) {
+        val label = "Dictionary lookup term"
+        appLocate(label)
+        var editable: AccessibilityNodeInfo? = null
+        await("focused editable dictionary input") {
+            editable = if (appFocused()) editableNode(label)?.takeIf { it.isEnabled } else null
+            editable != null
+        }
+        val arguments = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+        }
+        assertTrue("Product lost focus before synthetic edit", appFocused())
+        assertTrue("Synthetic lookup edit rejected by accessibility action",
+            requireNotNull(editable).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments))
+    }
+
+    private fun onlineDictionaryScenario() {
+        val toggle = "Enable online lookup for this visit"
+        val review = "Review online dictionary term"
+        val confirmation = "Open confirmed lookup"
+        val label = "Dictionary lookup term"
+        appLocate(toggle)
+        assertNull("Default-off lookup must not expose review", appNode(review))
+        appButton(toggle)
+        assertLookupReview(review, "empty term", enabled = false)
+        editLookupTerm("container")
+        await("valid term accepted") { editableNode(label)?.text?.toString() == "container" }
+        // Positive control: proves the disabled checks can observe an enabled button.
+        assertLookupReview(review, "valid term", enabled = true)
+        appButton(review)
+        appLocate("Look up: container")
+        appLocate(confirmation)
+        // Accessibility set-text exercises a single oversized edit, rather than
+        // repeatedly typing characters or placing data on the system clipboard.
+        editLookupTerm("a".repeat(65))
+        appLocate("Term too long. Nothing retained. Enter a shorter term (maximum 64 UTF-16 units).")
+        assertLookupReview(review, "oversized edit", enabled = false)
+        assertNull("Previous confirmation must not remain visible", appNode(confirmation))
+        appLocate(label)
+        await("oversized prefix not retained in editable text") {
+            val node = editableNode(label)
+            node != null && !node.text?.toString().orEmpty().contains("a".repeat(64))
+        }
+        editLookupTerm("network")
+        appButton(review)
+        appLocate("Look up: network")
+        appButton("Cancel online lookup")
+        await("cancel removes visible confirmation") { appNode(confirmation) == null }
+        appButton(toggle)
+        await("disabled lookup hides editable input") { appNode(label) == null }
+        println("QA checkpoint: oversized dictionary edit rejected, stale review revoked, corrected review cancelled")
+    }
+
     private fun assertItem(label: String, syntheticText: String) {
         // A semantic card summary binds ordinal, color, title and payload in
         // one accessible node, including when a tall card crosses the viewport.
@@ -372,6 +482,7 @@ class KeyboardRuntimeTest {
         tap(Rect().also { removeWord.getBoundsInScreen(it) }, "Remove synthetic personal word")
         await("dictionary removal reflected") { appNode("teh") == null }
         println("QA checkpoint: acknowledged personal word persisted and explicitly removed")
+        onlineDictionaryScenario()
         leave()
         onMain { manager.clearPrimaryClip() }
         println("QA checkpoint: clipboard encrypted collection, reorder, color and sensitive rejection")
