@@ -708,6 +708,40 @@ class KeyboardRuntimeTest {
         println("QA checkpoint: cancelled review sent nothing; one confirmed lookup carried only its address")
     }
 
+    // Found on a physical phone: a text box low on the product screen stayed hidden
+    // behind the keyboard. Start with the box where the keyboard will cover it.
+    private fun practiceFieldScenario() {
+        val label = "Type a sample"
+        fun box(): Rect? = owner(appNode(label)) { it.isEditable }?.let { Rect().also { r -> it.getBoundsInScreen(r) } }
+        fun imeTop(): Int? = freshWindows().firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            ?.let { w -> Rect().also { w.getBoundsInScreen(it) } }?.takeIf { !it.isEmpty }?.top
+        appLocate(label)
+        val screen = requireNotNull(appWindow()).bounds
+        val lowest = screen.top + (screen.height() * 0.92).toInt()
+        val covered = screen.top + (screen.height() * 0.70).toInt()
+        repeat(20) {
+            val now = box()
+            if (now == null || now.top < covered || now.bottom > lowest) {
+                val down = now != null && now.top < covered
+                val from = screen.centerY(); val step = screen.height() / 12
+                shell("input swipe ${screen.centerX()} $from ${screen.centerX()} ${if (down) from + step else from - step} 400")
+                SystemClock.sleep(400)
+            }
+        }
+        val before = requireNotNull(box()) { "practice box not visible before opening the keyboard" }
+        assertTrue("Practice box must start low on the screen: $before", before.top >= covered && before.bottom <= lowest)
+        tap(before, "practice box")
+        await("keyboard opened over the product") { imeTop() != null }
+        assertTrue("Keyboard must cover the starting position", requireNotNull(imeTop()) < before.bottom)
+        await("practice box visible above the keyboard") {
+            val now = box(); val top = imeTop()
+            now != null && top != null && now.height() >= before.height() * 3 / 4 && now.bottom <= top
+        }
+        shell("input keyevent KEYCODE_BACK")
+        await("keyboard closed") { imeTop() == null }
+        println("QA checkpoint: a low practice box moved above the keyboard")
+    }
+
     private fun assertItem(label: String, syntheticText: String) {
         // A semantic card summary binds ordinal, color, title and payload in
         // one accessible node, including when a tall card crosses the viewport.
@@ -832,6 +866,7 @@ class KeyboardRuntimeTest {
         await("product foreground for interrupted reviews") { appFocused() }
         interruptedPackScenario()
         interruptedLookupScenario()
+        practiceFieldScenario()
     }
 
     @Test fun realImeTypingAndPrivacyTransitions() {
