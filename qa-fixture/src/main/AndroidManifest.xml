@@ -17,5 +17,13 @@
                 <data android:scheme="https"/>
             </intent-filter>
         </activity>
+        <!-- Synthetic documents for the real system picker. Only the system may query it. -->
+        <provider android:name=".QaDocumentsProvider" android:exported="true"
+            android:authorities="com.goreecloud.keyboard.qa.documents"
+            android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER"/>
+            </intent-filter>
+        </provider>
     </application>
 </manifest>
