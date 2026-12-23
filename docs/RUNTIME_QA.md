@@ -90,3 +90,4 @@ The scenario covers leaving the picker without a file, selecting without reading
 
 - Run 51305997356 (`7504e10`): cancelling the picker passed. The test then tapped a source entry covered by the side menu and timed out. This was a navigation error in the test. It now uses the entry on the picker's start page.
 - Run 51310218434 (`3a16b54`): foundation passed. The hosted emulator never reached a stable home screen, so nothing was installed and the scenario did not run. This is an environment failure, not a result.
+- Run 51312676773 (`8155319`): the picker showed both synthetic files, but ignored the touch on the altered one, so the product received nothing. The cause inside the system picker is not established. For system picker and chooser entries only, the test now waits for the list to settle, touches once, and falls back to one accessibility click.

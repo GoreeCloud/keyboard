@@ -494,6 +494,23 @@ class KeyboardRuntimeTest {
         tap(requireNotNull(target), labels.first())
     }
 
+    // System pickers can ignore a touch while a list is still settling. Only for these
+    // system windows: wait, touch once, then use one accessibility click if nothing
+    // happened. Product controls are never retried, and every outcome is asserted.
+    private fun chooseSystemEntry(packages: Set<String>, labels: List<String>, chosen: () -> Boolean) {
+        await("system entry shown: ${labels.first()}") { systemEntry(packages, labels) != null }
+        SystemClock.sleep(1_000)
+        tapSystemEntry(packages, labels)
+        val deadline = SystemClock.uptimeMillis() + 4_000
+        while (!chosen() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(150)
+        if (chosen()) return
+        var node = systemEntry(packages, labels)
+        repeat(6) { if (node?.isClickable == false) node = node?.parent }
+        val clicked = node?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        println("QA note: system entry ${labels.first()} needed an accessibility click, accepted=$clicked")
+        await("system entry chosen: ${labels.first()}", chosen)
+    }
+
     private fun assertOneDelivery(address: String) {
         await("confirmed lookup delivered") { QaReferenceActivity.snapshot().isNotEmpty() }
         SystemClock.sleep(500)
@@ -527,7 +544,7 @@ class KeyboardRuntimeTest {
         reviewLookup("network")
         appButton("Open confirmed lookup")
         chooserReady()
-        tapSystemEntry(chooserPackages, first)
+        chooseSystemEntry(chooserPackages, first) { QaReferenceActivity.snapshot().isNotEmpty() }
         assertOneDelivery("https://en.wiktionary.org/wiki/Special:Search?search=network")
         shell("input keyevent KEYCODE_BACK")
         assertLookupClosed("chosen browser")
@@ -550,7 +567,7 @@ class KeyboardRuntimeTest {
                 tapSystemEntry(pickerPackages, listOf("Show roots"))
             tapSystemEntry(pickerPackages, listOf(QaDocumentsProvider.TITLE))
         }
-        tapSystemEntry(pickerPackages, listOf(name))
+        chooseSystemEntry(pickerPackages, listOf(name)) { appFocused() }
         appLocate("File selected; review before installation")
     }
 
