@@ -22,11 +22,11 @@ Source `175f0d3`. I resolved the actual Gradle dependency graphs and checked eve
 | --- | --- | --- | --- |
 | Shipped in the release app | 87 | 0 | 0 |
 | Fixture and instrumentation | 19 | 0 | 0 |
-| Build tools (root plugin classpath) | 149 | 50 in 13 packages | 1 |
+| Build tools (root plugin classpath) | 149 | 50 in 13 packages | 0 |
 | Pinned GitHub Actions | 6 | 0 | 0 |
 
 The build-tool findings came from versions requested by the Android Gradle plugin: Netty, Bouncy Castle, Guava, Commons Compress, jose4j and JDOM. None of them ship in the app. The root build now requires fixed releases of the same libraries. The debug app was built from the same source with the old and the new build tools: all 108 files in the two packages are identical, signatures aside. All 201 unit tests and lint pass.
 
-**Open:** `GHSA-r937-wjx7-w2jp` (CVE-2026-53914, medium), unsafe deserialization in the Kotlin build cache. It is fixed from Kotlin 2.4.20. This project configures no remote build cache, and hosted builds start clean, so exposure is limited to someone who can already write to the local cache. Moving to a fixed compiler changes the app's own bytecode and needs its own qualification.
+**Closed the same day:** `GHSA-r937-wjx7-w2jp` (CVE-2026-53914, medium), unsafe deserialization in the Kotlin build cache. The project now uses Kotlin 2.4.21, which has the fix. Kotlin 2.5.0 was not chosen because it needs Gradle 8.14 or later. Google lists D8/R8 9.1.29 as the minimum for Kotlin 2.4, and Android plugin 8.13.2 bundles 8.13.19, so `settings.gradle.kts` loads D8/R8 9.1.57 from Google's Maven repository ahead of the bundled copy. The markers in the built debug and release packages show that D8 9.1.57 compiled them. After the change, neither database lists an advisory for the 151 build artifacts or the 87 shipped ones. The only shipped libraries that changed are the Kotlin standard library artifacts, from 2.3.10 to 2.4.21. All 201 unit tests, lint, the release assembly and the offline permission check pass.
 
 **Not covered:** tools that the Android plugin resolves separately, such as lint; the Gradle distribution, JDK and Android SDK; undisclosed problems; and the app's own code. This is not a release clearance. Repeat it on the exact release revision.
