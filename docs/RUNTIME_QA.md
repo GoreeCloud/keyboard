@@ -94,3 +94,5 @@ The scenario covers leaving the picker without a file, selecting without reading
 
 ### December 23 — leaving the app while a review is pending
 The scenario interrupts four pending states: a dictionary pack waiting for the install confirmation, a pack still being read, an online lookup when Home is pressed, and an online lookup when the notification shade takes focus. Each time, the test requires the same activity record to return, because a new activity would hold nothing and pass without proving anything. Every pending review must then be gone, no pack may be installed, and no term may be handed off. For the read in progress, the synthetic provider holds the approved file until the app is in the background and then delivers it, so the late result really arrives. Process death, rotation and physical devices are not covered.
+
+Run 51326352046 (`726c355`) passed all four interruptions, then failed on the scenario's older last step, which presses Back and expects the synthetic editor. The Home presses had put the home screen behind the app. The interruptions now run after that step, which is unchanged.

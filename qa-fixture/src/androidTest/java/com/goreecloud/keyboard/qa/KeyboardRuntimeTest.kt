@@ -820,14 +820,18 @@ class KeyboardRuntimeTest {
         println("QA checkpoint: acknowledged personal word persisted and explicitly removed")
         onlineDictionaryScenario()
         documentPickerScenario()
-        interruptedPackScenario()
         // Chooser first: a sole browser can become the default, which hides the chooser.
         chooserScenario()
-        interruptedLookupScenario()
         browserHandoffScenario()
         leave()
         onMain { manager.clearPrimaryClip() }
         println("QA checkpoint: clipboard encrypted collection, reorder, color and sensitive rejection")
+        // Last, because pressing Home changes what lies behind the product: from here
+        // on, Back no longer returns to the synthetic editor.
+        shell("am start -W -n $product/.MainActivity")
+        await("product foreground for interrupted reviews") { appFocused() }
+        interruptedPackScenario()
+        interruptedLookupScenario()
     }
 
     @Test fun realImeTypingAndPrivacyTransitions() {
