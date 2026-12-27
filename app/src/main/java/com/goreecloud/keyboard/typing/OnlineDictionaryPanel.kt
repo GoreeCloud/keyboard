@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import com.goreecloud.keyboard.PanelText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -54,8 +55,7 @@ internal class OnlineDictionaryPanel(
     }
 
     @Composable fun Panel() {
-        Text("Online dictionaries", style = MaterialTheme.typography.titleMedium)
-        Text("Optional browser lookup. Off by default; offline typing and dictionaries still work.")
+        PanelText("Look up one word in your browser. This is off until you turn it on, and closes when you leave.")
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("Enable online lookup for this visit", Modifier.weight(1f).clearAndSetSemantics { })
             Switch(checked = enabled,
@@ -66,7 +66,7 @@ internal class OnlineDictionaryPanel(
             })
         }
         if (enabled) {
-            Text("Choose a reference")
+            PanelText("Choose a reference")
             OnlineDictionary.entries.forEach { option ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     RadioButton(selected = provider == option, onClick = {
@@ -86,19 +86,19 @@ internal class OnlineDictionaryPanel(
                     if (draft.rejectedForLength)
                         Text("Term too long. Nothing retained. Enter a shorter term (maximum 64 UTF-16 units).")
                 })
-            Text("Only the confirmed term is sent to the selected site by your browser. The site and browser may retain it. Never enter passwords, codes or private information.")
+            PanelText("Only the confirmed term is sent to the selected site by your browser. The site and browser may retain it. Never enter passwords, codes or private information.")
             OutlinedButton(enabled = !draft.rejectedForLength && OnlineDictionaryLookup.validTerm(draft.term) != null,
                 modifier = Modifier.semantics { contentDescription = "Review online dictionary term" },
                 onClick = { offer = lookup.request(provider, draft.term, explicit = true) }) {
                 Text("Review online lookup")
             }
             offer?.let { pending ->
-                Text("Look up: ${pending.term}")
-                Text("Destination: ${pending.provider.host}")
+                PanelText("Look up: ${pending.term}")
+                PanelText("Destination: ${pending.provider.host}")
                 Button(onClick = { launch(pending) }) { Text("Open confirmed lookup") }
                 TextButton(onClick = { invalidate() }) { Text("Cancel online lookup") }
             }
         }
-        if (status.isNotEmpty()) Text(status)
+        if (status.isNotEmpty()) PanelText(status, strong = true)
     }
 }

@@ -113,3 +113,28 @@ import com.goreecloud.keyboard.surface.Glyph
     Text(text, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp).semantics { heading() },
         LocalKeyboardColors.current.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
 }
+
+/** A named action as a small round glyph, for tight places. The name is spoken and never only a picture for a screen reader. */
+@Composable internal fun GlyphButton(glyph: Glyph, label: String, enabled: Boolean = true, tint: androidx.compose.ui.graphics.Color? = null, onClick: () -> Unit) {
+    val colors = LocalKeyboardColors.current
+    Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center) {
+        Glyph(glyph, (tint ?: colors.onKey).copy(alpha = if (enabled) 1f else .3f), size = 21.dp)
+    }
+}
+
+/** One choice of a small set, in a wrapping row. */
+@Composable internal fun Pill(label: String, on: Boolean, dot: androidx.compose.ui.graphics.Color? = null, onClick: () -> Unit) {
+    val colors = LocalKeyboardColors.current
+    Row(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) colors.accent else colors.raised)
+        .selectable(on, role = Role.RadioButton, onClick = onClick).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (dot != null) Box(Modifier.size(12.dp).clip(CircleShape).background(dot))
+        Text(label, color = if (on) colors.onAccent else colors.onKey, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable internal fun PanelText(text: String, strong: Boolean = false) {
+    val colors = LocalKeyboardColors.current
+    Text(text, color = if (strong) colors.onKey else colors.soft, fontSize = 15.sp, lineHeight = 21.sp)
+}

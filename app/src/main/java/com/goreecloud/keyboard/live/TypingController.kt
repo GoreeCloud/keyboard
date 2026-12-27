@@ -55,6 +55,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
 
     fun start(rules: TypingRules) {
         this.rules = rules
+        words?.forget()
         forget()
         strip = Strip(fresh = strip.fresh)
     }

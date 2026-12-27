@@ -65,7 +65,12 @@ class EmojiAndRulesTest {
         assertEquals("tomorrow", helper.suggest("tomo").first())
         assertEquals("Tomorrow", helper.suggest("Tomorr").first())
         assertTrue(helper.suggest("123").isEmpty())
-        val before = System.nanoTime(); repeat(50) { helper.suggest("becuase"); helper.fix("tomorow") }
-        println("HELP ${(System.nanoTime() - before) / 1e6 / 50} ms for one unknown word")
+        // Each key press may ask about a new word. This must stay far below the time of one screen frame (16 ms).
+        val slips = listOf("becuase", "tomorow", "wierd", "recieve", "definately", "goverment", "seperate", "untill", "sucess", "adress")
+        repeat(20) { slips.forEach { helper.fix(it) } }
+        val before = System.nanoTime(); repeat(20) { slips.forEach { helper.fix(it) } }
+        val average = (System.nanoTime() - before) / 1e6 / 200
+        println("HELP $average ms for one unknown word")
+        assertTrue("$average ms", average < 12)
     }
 }

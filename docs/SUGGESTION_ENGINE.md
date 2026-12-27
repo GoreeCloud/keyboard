@@ -1,5 +1,7 @@
 # Local English suggestion engine — candidate
 
+> **Replaced on December 27, 2026.** Ordinary typing now uses the engine described in [SWIPE_TYPING.md](SWIPE_TYPING.md). This page is kept as the record of the earlier experiment, which only runs in debug builds.
+
 I am establishing a deterministic, bounded and offline suggestion engine before connecting it to the IME. The seed vocabulary is authored for this repository and uses hand-ordered priorities, not empirical word frequencies or third-party corpus material. It is intentionally small and is not a production language pack.
 
 ## Behavior
