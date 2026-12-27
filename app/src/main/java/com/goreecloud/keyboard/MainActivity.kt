@@ -2,253 +2,242 @@ package com.goreecloud.keyboard
 
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import com.goreecloud.keyboard.clipboard.ClipboardStudio
-import com.goreecloud.keyboard.typing.PracticeSuggestionPreview
-import com.goreecloud.keyboard.typing.SuggestionKind
+import com.goreecloud.keyboard.live.TypingData
+import com.goreecloud.keyboard.settings.KeyboardSettings
 import com.goreecloud.keyboard.typing.DictionaryCatalog
-import com.goreecloud.keyboard.typing.DomainDictionary
-import com.goreecloud.keyboard.typing.PersonalDictionaryStore
-import com.goreecloud.keyboard.typing.SuggestionEngine
-import com.goreecloud.keyboard.typing.OnlineDictionaryPanel
 import com.goreecloud.keyboard.typing.DictionaryPackStudio
-import com.goreecloud.keyboard.typing.PackCollectionCodec
+import com.goreecloud.keyboard.typing.DomainDictionary
+import com.goreecloud.keyboard.typing.OnlineDictionaryPanel
+import com.goreecloud.keyboard.typing.PersonalDictionaryStore
 
 class MainActivity : ComponentActivity() {
-    private val clipboard by lazy { ClipboardStudio(this) { hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) } }
-    private val onlineDictionary by lazy {
-        OnlineDictionaryPanel(this) {
-            hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-        }
-    }
-    private val enabled = mutableStateOf(false)
-    private val selected = mutableStateOf(false)
-    private val analytics = mutableStateOf(UsageSnapshot())
-    private val practice = mutableStateOf("")
-    private val preview = mutableStateOf<PracticeSuggestionPreview.Result?>(null)
-    private val packStudio by lazy {
-        DictionaryPackStudio(this, { hasWindowFocus() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }) {
-            preview.value = null
-            addCandidate = null
-        }
-    }
-    private val dictionaryStore by lazy { PersonalDictionaryStore(this) }
-    private var personal by mutableStateOf<Set<String>>(emptySet())
-    private var domains by mutableStateOf(setOf(DomainDictionary.ENCYCLOPEDIA, DomainDictionary.HOMELAB, DomainDictionary.TECHNOLOGY))
-    private var dictionaryStatus by mutableStateOf("")
-    private var dictionaryReady by mutableStateOf(false)
-    private var addCandidate by mutableStateOf<String?>(null)
-    private var confirmWordClear by mutableStateOf(false)
-    private fun dictionaryOpen() {
+    private val inFront get() = hasWindowFocus() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    private val clipboard by lazy { ClipboardStudio(this) { inFront } }
+    private val lookup by lazy { OnlineDictionaryPanel(this) { inFront } }
+    private val packs by lazy { DictionaryPackStudio(this, { inFront }) { TypingData.personalChanged(this) } }
+    private val dictionary by lazy { PersonalDictionaryStore(this) }
+    private var enabled by mutableStateOf(false)
+    private var selected by mutableStateOf(false)
+    private var analytics by mutableStateOf(UsageSnapshot())
+    private var page by mutableStateOf(Page.HOME)
+    private var setup by mutableStateOf(false)
+    private var sample by mutableStateOf("")
+    private var personal by mutableStateOf<Set<String>?>(null)
+    private var status by mutableStateOf("")
+    private var confirmClear by mutableStateOf(false)
+
+    private fun readWords() {
         if (!hasWindowFocus()) return
-        try {
-            personal = dictionaryStore.load()
-            dictionaryReady = true
-            dictionaryStatus = ""
-        } catch (_: Exception) {
-            personal = emptySet()
-            dictionaryReady = false
-            dictionaryStatus = "Personal dictionary unavailable; no data overwritten."
-        }
+        try { personal = dictionary.load(); status = "" }
+        catch (_: Exception) { personal = null; status = "Your words cannot be opened. Nothing was changed." }
     }
-    private fun dictionaryChange(change: (Set<String>) -> Set<String>?) {
-        if (!dictionaryReady || !hasWindowFocus()) return
+
+    private fun changeWords(done: String, change: (Set<String>) -> Set<String>?) {
+        if (personal == null || !hasWindowFocus()) return
         try {
-            val latest = dictionaryStore.load()
-            val next = change(latest)
-            if (next == null) { dictionaryStatus = "Word not saved: invalid or dictionary full."; return }
-            dictionaryStore.save(next)
+            val next = change(dictionary.load())
+            if (next == null) { status = "Not saved. Use one word with English letters only."; return }
+            dictionary.save(next)
             personal = next
-            dictionaryStatus = "Personal dictionary saved locally"
-            preview.value = null
-        } catch (_: Exception) {
-            personal = emptySet()
-            dictionaryReady = false
-            dictionaryStatus = "Personal dictionary unavailable; reopen to verify."
-        }
+            status = done
+            TypingData.personalChanged(this)
+        } catch (_: Exception) { personal = null; status = "Your words cannot be opened. Open this page again to check." }
     }
-    private fun clearPractice() {
-        preview.value = null
-        practice.value = ""
-        addCandidate = null
-        confirmWordClear = false
-        personal = emptySet()
-        dictionaryReady = false
-        dictionaryStatus = ""
-    }
-    override fun onPause() {
-        clearPractice()
+
+    private fun close() {
+        sample = ""
+        personal = null
+        status = ""
+        confirmClear = false
         clipboard.close()
-        onlineDictionary.close()
-        packStudio.close()
-        super.onPause()
+        lookup.close()
+        packs.close()
     }
-    private val component get() = ComponentName(this, KeyboardService::class.java)
+
+    private fun open(next: Page) {
+        close()
+        page = next
+        // Pages that show saved text stay out of screenshots, screen recordings and the recent-apps picture.
+        if (next.personal) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (next == Page.MY_WORDS) readWords()
+        if (next == Page.PRIVACY) analytics = KeyboardAnalytics.ledger(this).snapshot()
+    }
+
     private fun refresh() {
-        analytics.value = KeyboardAnalytics.ledger(this).snapshot()
-        val manager = getSystemService(InputMethodManager::class.java)
-        enabled.value = manager.enabledInputMethodList.any {
-            ComponentName(it.packageName, it.serviceName) == component
-        }
-        selected.value = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-            ?.let(ComponentName::unflattenFromString) == component
+        val component = ComponentName(this, KeyboardService::class.java)
+        enabled = getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { ComponentName(it.packageName, it.serviceName) == component }
+        selected = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.let(ComponentName::unflattenFromString) == component
+        analytics = KeyboardAnalytics.ledger(this).snapshot()
     }
+
+    override fun onPause() { close(); super.onPause() }
     override fun onResume() { super.onResume(); refresh() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) refresh() else { clearPractice(); clipboard.close(); onlineDictionary.close(); packStudio.close() }
+        if (hasFocus) { refresh(); if (page == Page.MY_WORDS && personal == null) readWords() } else close()
     }
+
+    /** Another app may open a page by name, such as `saved`. It can only show the page; it cannot change anything. */
+    private fun requested(intent: Intent?): Page? = intent?.getStringExtra("page")?.let { name -> Page.entries.find { it.name.equals(name, ignoreCase = true) } }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        requested(intent)?.let { setup = false; open(it) }
+    }
+
+    private fun openLink(address: String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+        catch (_: Exception) { status = "No browser is available. The address is $address" }
+    }
+
+    private fun pick() = getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+    private fun allow() = startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
-        analytics.value = KeyboardAnalytics.ledger(this).snapshot()
+        KeyboardSettings.open(this)
+        TypingData.load(this)
+        refresh()
+        val asked = requested(intent)
+        setup = asked == null && !KeyboardSettings.choices.setupDone
+        open(asked ?: Page.HOME)
         @Suppress("DEPRECATION")
-        val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "Unknown version"
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown version"
         setContent {
             KeyboardTheme {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text("Keyboard", style = MaterialTheme.typography.headlineMedium)
-                        Text("GoreeCloud · Development build", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        HorizontalDivider()
-                        Text("Setup", style = MaterialTheme.typography.titleLarge)
-                        Text(if (enabled.value) "Keyboard enabled" else "Enable Keyboard in Android settings.")
-                        Button(onClick = { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }) {
-                            Text(if (enabled.value) "Open keyboard settings" else "Enable keyboard")
-                        }
-                        Text(if (selected.value) "Keyboard is the active input method." else "Choose Keyboard as your input method.")
-                        OutlinedButton(enabled = enabled.value,
-                            onClick = { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }) {
-                            Text("Choose keyboard")
-                        }
-                        HorizontalDivider()
-                        clipboard.Panel()
-                        HorizontalDivider()
-                        Text("Practice", style = MaterialTheme.typography.titleLarge)
-                        OutlinedTextField(practice.value, {
-                            preview.value = null
-                            addCandidate = null
-                            practice.value = it
-                        }, Modifier.fillMaxWidth(),
-                            label = { Text("Type a sample") }, supportingText = { Text("Use test text only. Cleared when leaving this screen.") })
-                        TextButton(onClick = { clearPractice() }) { Text("Clear sample") }
-                        Text("Rhythm Lab", style = MaterialTheme.typography.titleMedium)
-                        Text("Preview offline English word completions and possible corrections. Enter one test word (1–24 ASCII letters), then request a preview. Nothing is automatically replaced or learned.")
-                        OutlinedButton(onClick = {
-                            addCandidate = null
-                            preview.value = PracticeSuggestionPreview(SuggestionEngine(
-                                PackCollectionCodec.vocabulary(domains, if (dictionaryReady) personal else emptySet(), packStudio.activePacks),
-                                prefixOnly = (if (dictionaryReady) personal else emptySet()) + packStudio.activePacks.flatMap { it.words }
-                            )).request(practice.value, explicitlyRequested = true)
-                        }, enabled = practice.value.isNotEmpty()) {
-                            Text("Preview word suggestions")
-                        }
-                        Text("Built-in offline dictionaries", style = MaterialTheme.typography.titleMedium)
-                        Text("Curated starter terms, not a downloaded Wikipedia corpus. Choose topics for the practice suggestions.")
-                        DomainDictionary.entries.forEach { domain ->
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Checkbox(checked = domain in domains, onCheckedChange = {
-                                    domains = if (it) domains + domain else domains - domain
-                                    preview.value = null
-                                    addCandidate = null
-                                })
-                                Text(domain.label)
-                            }
-                        }
-                        packStudio.Panel()
-                        onlineDictionary.Panel()
-                        Text("Personal dictionary", style = MaterialTheme.typography.titleMedium)
-                        Text("Explicitly saved words only. No automatic learning or sync.")
-                        if (!dictionaryReady) OutlinedButton(onClick = { dictionaryOpen() }) { Text("Open personal dictionary") }
-                        else {
-                            Text("${personal.size} saved words")
-                            personal.sorted().forEach { word ->
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Text(word, Modifier.weight(1f))
-                                    TextButton(onClick = { dictionaryChange { it - word } }) { Text("Remove word") }
-                                }
-                            }
-                        }
-                        TextButton(onClick = { confirmWordClear = true }) { Text("Clear personal dictionary") }
-                        if (confirmWordClear) {
-                            Text("Delete every saved personal word and its local key?")
-                            TextButton(onClick = {
-                                confirmWordClear = false
-                                if (hasWindowFocus()) try {
-                                    dictionaryStore.erase(); personal = emptySet(); preview.value = null
-                                    addCandidate = null; dictionaryReady = true; dictionaryStatus = "Personal dictionary cleared"
-                                } catch (_: Exception) {
-                                    personal = emptySet(); dictionaryReady = false; dictionaryStatus = "Clear not verified"
-                                }
-                            }) { Text("Delete saved words") }
-                            TextButton(onClick = { confirmWordClear = false }) { Text("Cancel") }
-                        }
-                        if (dictionaryStatus.isNotEmpty()) Text(dictionaryStatus)
-                        preview.value?.let { result ->
-                            val word = DictionaryCatalog.normalize(practice.value)
-                            if (word != null && result.status != PracticeSuggestionPreview.Status.INVALID_SAMPLE) {
-                                Text("Suggestion toolbar preview", style = MaterialTheme.typography.titleSmall)
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Text(word, Modifier.weight(1f))
-                                    TextButton(onClick = {
-                                        if (!dictionaryReady) dictionaryOpen()
-                                        if (dictionaryReady) addCandidate = word
-                                    }, enabled = word !in personal) { Text("+ Add word") }
-                                }
-                                if (addCandidate == word) {
-                                    Text("Save this word locally? Do not save passwords or codes.")
-                                    TextButton(onClick = {
-                                        if (DictionaryCatalog.normalize(practice.value) == word && addCandidate == word)
-                                            dictionaryChange { DictionaryCatalog.add(it, word) }
-                                        addCandidate = null
-                                    }) { Text("Confirm add word") }
-                                    TextButton(onClick = { addCandidate = null }) { Text("Cancel") }
-                                }
-                            }
-                            when (result.status) {
-                                PracticeSuggestionPreview.Status.NOT_REQUESTED -> Unit
-                                PracticeSuggestionPreview.Status.INVALID_SAMPLE ->
-                                    Text("Use one word containing only English letters, up to 24 characters.")
-                                PracticeSuggestionPreview.Status.NO_MATCHES ->
-                                    Text("No matches in the current small English seed vocabulary.")
-                                PracticeSuggestionPreview.Status.READY ->
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        result.suggestions.forEach { suggestion ->
-                                            Text(suggestion.word, style = MaterialTheme.typography.titleSmall)
-                                            Text(if (suggestion.kind == SuggestionKind.COMPLETION) "Completion preview" else "Possible correction",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                            }
-                        }
-                        HorizontalDivider()
-                        Text("Privacy", style = MaterialTheme.typography.titleLarge)
-                        Text("This build has no network permission, automatic clipboard history, automatic learning, microphone access or raw typing telemetry. Optional confirmed online dictionary lookups open an external browser or reference app.")
-                        HorizontalDivider()
-                        AnalyticsPanel(analytics.value,
-                            onEnabled = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
-                            onClear = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).clear() },
-                            onRefresh = { analytics.value = KeyboardAnalytics.ledger(this@MainActivity).snapshot() })
-                        HorizontalDivider()
-                        Text("About", style = MaterialTheme.typography.titleLarge)
-                        Text("$installedVersion · MIT\nEnglish (US) · Basic typing and Rhythm Lab preview\nLive suggestions and advanced features are not yet implemented.")
+                val dark = LocalKeyboardColors.current.dark
+                SideEffect {
+                    WindowInsetsControllerCompat(window, window.decorView).apply {
+                        // The first setup page is a full color field behind the status bar.
+                        isAppearanceLightStatusBars = !dark
+                        isAppearanceLightNavigationBars = !dark
                     }
                 }
+                Surface(Modifier.fillMaxSize(), color = LocalKeyboardColors.current.page) {
+                    if (setup) SetupWizard(enabled, selected, ::allow, ::pick) { KeyboardSettings.change { it.copy(setupDone = true) }; setup = false }
+                    else key(page) { Current(version) }
+                }
+            }
+        }
+    }
+
+    @Composable private fun Current(version: String) {
+        val back = { open(page.parent ?: Page.HOME) }
+        BackHandler(page != Page.HOME, back)
+        when (page) {
+            Page.HOME -> HomePage(enabled && selected, ::open) { setup = true }
+            Page.TYPING -> TypingPage(back, sample) { sample = it }
+            Page.LOOK -> LookPage(back)
+            Page.SAVED -> SettingsPage(page.title, back) { Padded { clipboard.Panel() } }
+            Page.WORDS -> WordsPage(back, ::open)
+            Page.MY_WORDS -> MyWords(back)
+            Page.TOPICS -> Topics(back)
+            Page.PACKS -> SettingsPage(page.title, back) { Padded { packs.Panel() } }
+            Page.LOOKUP -> SettingsPage(page.title, back) { Padded { lookup.Panel() } }
+            Page.PRIVACY -> SettingsPage(page.title, back) {
+                PageText("Keyboard has no permission to use the internet, the microphone, your contacts or your files.")
+                PageText("To suggest, fix and undo words, it looks at a few characters beside the cursor while you type. It never does this in password boxes, and it never stores or logs what you type.")
+                PageText("It keeps only what you save yourself: your words, saved items, word packs, the last emoji you used and these settings. Saved words, items and packs are encrypted. Nothing is included in backups.")
+                Padded {
+                    AnalyticsPanel(analytics,
+                        onEnabled = { analytics = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
+                        onClear = { analytics = KeyboardAnalytics.ledger(this@MainActivity).clear() },
+                        onRefresh = { analytics = KeyboardAnalytics.ledger(this@MainActivity).snapshot() })
+                }
+            }
+            Page.AI -> AiPage(back)
+            Page.LABS -> LabsPage(back)
+            Page.SUPPORT -> { SupportPage(version, back, ::openLink) }
+        }
+        if (status.isNotEmpty() && page == Page.SUPPORT) Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) { PageText(status) }
+    }
+
+    @Composable private fun Padded(content: @Composable ColumnScope.() -> Unit) =
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+
+    @Composable private fun MyWords(back: () -> Unit) = SettingsPage(Page.MY_WORDS.title, back) {
+        val colors = LocalKeyboardColors.current
+        var draft by remember { mutableStateOf("") }
+        PageText("Names and words that Keyboard should suggest, swipe and never change. They stay encrypted on this phone. Do not save passwords or codes.")
+        val words = personal
+        if (words != null) {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(colors.raised).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
+                    if (draft.isEmpty()) Text("Add a word", Modifier.clearAndSetSemantics { }, colors.soft, fontSize = 16.sp)
+                    BasicTextField(draft, { draft = it.take(24) }, Modifier.fillMaxWidth().semantics { contentDescription = "Add a word" },
+                        textStyle = TextStyle(colors.onKey, fontSize = 16.sp), singleLine = true, cursorBrush = SolidColor(colors.accent),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
+                }
+                SoftButton("Save word", enabled = draft.isNotBlank()) {
+                    val word = draft
+                    changeWords("Saved on this phone") { DictionaryCatalog.add(it, word) }
+                    if (status == "Saved on this phone") draft = ""
+                }
+            }
+            if (status.isNotEmpty()) PageText(status)
+            if (words.isEmpty()) PageText("No words saved yet.")
+            words.sorted().forEach { word ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(word, Modifier.weight(1f), colors.onKey, fontSize = 17.sp)
+                    TextButton(onClick = { changeWords("Removed") { it - word } }) { Text("Remove word") }
+                }
+            }
+        } else if (status.isNotEmpty()) PageText(status)
+        if (words == null || words.isNotEmpty()) Padded {
+            if (!confirmClear) TextButton(onClick = { confirmClear = true }) { Text("Delete all words") }
+            else {
+                Text("Delete every saved word and its key?", color = colors.onKey)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SoftButton("Delete saved words") {
+                        confirmClear = false
+                        if (hasWindowFocus()) try { dictionary.erase(); personal = emptySet(); status = "All words deleted"; TypingData.personalChanged(this@MainActivity) }
+                        catch (_: Exception) { personal = null; status = "The words may not be deleted. Try again." }
+                    }
+                    TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+                }
+            }
+        }
+    }
+
+    @Composable private fun Topics(back: () -> Unit) = SettingsPage(Page.TOPICS.title, back) {
+        PageText("Turn on subjects you write about. Their words are then suggested, can be swiped and are left alone.")
+        val on = KeyboardSettings.choices.topics
+        DomainDictionary.entries.forEach { topic ->
+            SwitchRow(null, topic.label, "${topic.words.size} words", topic in on) { add ->
+                KeyboardSettings.change { it.copy(topics = if (add) it.topics + topic else it.topics - topic) }
+                TypingData.personalChanged(this@MainActivity)
             }
         }
     }

@@ -1,37 +1,76 @@
 package com.goreecloud.keyboard
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
+import com.goreecloud.keyboard.settings.Accent
+import com.goreecloud.keyboard.settings.KeyboardSettings
+import com.goreecloud.keyboard.settings.Look
 
-// Native mapping of GC UI neutral candidate tokens. Source revision and license in NOTICE.
-private val Light = lightColorScheme(
-    primary = Color(0xFF303030), onPrimary = Color.White,
-    primaryContainer = Color(0xFFE1E1E1), onPrimaryContainer = Color(0xFF202020),
-    background = Color(0xFFF7F7F7), onBackground = Color(0xFF202020),
-    surface = Color.White, onSurface = Color(0xFF202020),
-    surfaceVariant = Color(0xFFEEEEEE), onSurfaceVariant = Color(0xFF525252),
-    outline = Color(0xFF707070), outlineVariant = Color(0xFFD2D2D2)
+/** Colors of the drawings approved on December 27, 2026. The same names are used for both looks. */
+@Immutable internal data class KeyboardColors(
+    val dark: Boolean,
+    val board: Color, val key: Color, val onKey: Color, val special: Color, val soft: Color,
+    val page: Color, val raised: Color, val keyEdge: Color,
+    val accent: Color, val onAccent: Color, val tint: Color, val onTint: Color,
 )
-private val Dark = darkColorScheme(
-    primary = Color(0xFFE0E0E0), onPrimary = Color(0xFF202020),
-    primaryContainer = Color(0xFF404040), onPrimaryContainer = Color(0xFFF4F4F4),
-    background = Color(0xFF121212), onBackground = Color(0xFFF4F4F4),
-    surface = Color(0xFF1C1C1C), onSurface = Color(0xFFF4F4F4),
-    surfaceVariant = Color(0xFF292929), onSurfaceVariant = Color(0xFFD5D5D5),
-    outline = Color(0xFFA8A8A8), outlineVariant = Color(0xFF595959)
+
+private class AccentColors(val accent: Long, val onAccent: Long, val tint: Long, val onTint: Long)
+
+private val LightAccents = mapOf(
+    Accent.EMBER to AccentColors(0xFFB93C14, 0xFFFFFFFF, 0xFFFBE3DA, 0xFF7C2509),
+    Accent.LAGOON to AccentColors(0xFF0A6577, 0xFFFFFFFF, 0xFFD3EDF2, 0xFF064552),
+    Accent.IRIS to AccentColors(0xFF5445BD, 0xFFFFFFFF, 0xFFE5E1FB, 0xFF382C93),
+    Accent.MOSS to AccentColors(0xFF3F6827, 0xFFFFFFFF, 0xFFDFEED3, 0xFF2A4A17),
 )
+private val DarkAccents = mapOf(
+    Accent.EMBER to AccentColors(0xFFFF9A78, 0xFF3A1204, 0xFF4C2416, 0xFFFFD3C3),
+    Accent.LAGOON to AccentColors(0xFF6FCFE2, 0xFF02292F, 0xFF123D47, 0xFFC2EEF7),
+    Accent.IRIS to AccentColors(0xFFB9B0FF, 0xFF1C1356, 0xFF332C66, 0xFFE2DEFF),
+    Accent.MOSS to AccentColors(0xFFA9D68A, 0xFF142A06, 0xFF29421A, 0xFFD6F0C4),
+)
+
+internal fun keyboardColors(accent: Accent, dark: Boolean): KeyboardColors {
+    val tone = (if (dark) DarkAccents else LightAccents).getValue(accent)
+    return if (dark) KeyboardColors(true, Color(0xFF191716), Color(0xFF322E2C), Color(0xFFF7F4F1), Color(0xFF262221),
+        Color(0xFFB5ACA6), Color(0xFF0F0E0D), Color(0xFF282422), Color(0xFF0A0909),
+        Color(tone.accent), Color(tone.onAccent), Color(tone.tint), Color(tone.onTint))
+    else KeyboardColors(false, Color(0xFFEFEDEB), Color.White, Color(0xFF1F1C1A), Color(0xFFDEDAD6),
+        Color(0xFF69615C), Color.White, Color(0xFFF1EEEC), Color(0xFFCBC5C0),
+        Color(tone.accent), Color(tone.onAccent), Color(tone.tint), Color(tone.onTint))
+}
+
+internal val LocalKeyboardColors = staticCompositionLocalOf { keyboardColors(Accent.EMBER, false) }
+
 @Composable internal fun KeyboardTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
-        shapes = Shapes(extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(12.dp),
-            medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(26.dp), extraLarge = RoundedCornerShape(36.dp)),
-        content = content
-    )
+    val choices = KeyboardSettings.choices
+    val dark = when (choices.look) { Look.PHONE -> isSystemInDarkTheme(); Look.LIGHT -> false; Look.DARK -> true }
+    val c = keyboardColors(choices.accent, dark)
+    val scheme = if (dark) darkColorScheme(
+        primary = c.accent, onPrimary = c.onAccent, primaryContainer = c.tint, onPrimaryContainer = c.onTint,
+        secondary = c.accent, onSecondary = c.onAccent, secondaryContainer = c.tint, onSecondaryContainer = c.onTint,
+        background = c.page, onBackground = c.onKey, surface = c.page, onSurface = c.onKey,
+        surfaceVariant = c.raised, onSurfaceVariant = c.soft, outline = c.soft, outlineVariant = c.special)
+    else lightColorScheme(
+        primary = c.accent, onPrimary = c.onAccent, primaryContainer = c.tint, onPrimaryContainer = c.onTint,
+        secondary = c.accent, onSecondary = c.onAccent, secondaryContainer = c.tint, onSecondaryContainer = c.onTint,
+        background = c.page, onBackground = c.onKey, surface = c.page, onSurface = c.onKey,
+        surfaceVariant = c.raised, onSurfaceVariant = c.soft, outline = c.soft, outlineVariant = c.special)
+    CompositionLocalProvider(LocalKeyboardColors provides c) {
+        MaterialTheme(
+            colorScheme = scheme,
+            shapes = Shapes(extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(12.dp),
+                medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(26.dp), extraLarge = RoundedCornerShape(36.dp)),
+            content = content,
+        )
+    }
 }

@@ -12,4 +12,9 @@ dictionaries/en_US_wordlist.combined.gz (version 54).
 Copyright (c) 2008-2014, The Android Open Source Project.
 Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
 Changes: filtered, shortened to 50,000 words, given newer everyday words, and reformatted by scripts/build_english_lexicon.py.
-Only the word list was imported. The swipe decoder is GoreeCloud's own code.
+Only the word list was imported from there. The swipe decoder is GoreeCloud's own code.
+
+Emoji names and search words: app/src/main/assets/emoji/en.tsv
+Derived from Unicode emoji-test 15.1 and Unicode CLDR 46 annotations.
+Copyright (c) 1991-2024 Unicode, Inc. Unicode License v3: https://www.unicode.org/license.txt
+Changes: selected, merged and reformatted by scripts/build_emoji_list.py. The pictures come from the phone's own font.

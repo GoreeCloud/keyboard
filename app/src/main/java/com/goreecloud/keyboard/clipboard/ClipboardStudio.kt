@@ -203,7 +203,7 @@ internal class ClipboardStudio(private val context: Context, private val foregro
                         var draft by remember { mutableStateOf(clip.title) }
                         OutlinedCard {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(Modifier.fillMaxWidth().height(4.dp).background(swatch(clip.color)))
+                                Box(Modifier.fillMaxWidth().height(4.dp).background(clipColor(clip.color)))
                                 // One coherent accessibility summary links the visible
                                 // ordinal, color, title and payload. Actions remain separate
                                 // focusable controls; no dependence on virtual parent depth.
@@ -270,15 +270,6 @@ internal class ClipboardStudio(private val context: Context, private val foregro
             }
         }
     }
-
-    private fun swatch(color: ClipColor): Color = when (color) {
-        ClipColor.NONE -> Color(0xFF808080)
-        ClipColor.RED -> Color(0xFFC65C61)
-        ClipColor.AMBER -> Color(0xFFD69B38)
-        ClipColor.GREEN -> Color(0xFF47986C)
-        ClipColor.BLUE -> Color(0xFF527FC8)
-        ClipColor.PURPLE -> Color(0xFF926AC8)
-    }
 }
 
 
@@ -305,4 +296,14 @@ internal class ClipboardStudio(private val context: Context, private val foregro
             placed.forEach { (child, x, y) -> child.placeRelative(x, y) }
         }
     }
+}
+
+/** The mark shown beside a saved item, in the app and in the keyboard. */
+internal fun clipColor(color: ClipColor): Color = when (color) {
+    ClipColor.NONE -> Color(0xFF808080)
+    ClipColor.RED -> Color(0xFFC65C61)
+    ClipColor.AMBER -> Color(0xFFD69B38)
+    ClipColor.GREEN -> Color(0xFF47986C)
+    ClipColor.BLUE -> Color(0xFF527FC8)
+    ClipColor.PURPLE -> Color(0xFF926AC8)
 }

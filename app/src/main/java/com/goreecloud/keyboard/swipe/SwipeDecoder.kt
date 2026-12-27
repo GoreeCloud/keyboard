@@ -39,9 +39,10 @@ internal data class SwipeCandidate(val word: String, val score: Double)
  * It compares the finger's path with the path each known word would make, both by place and by shape,
  * checks that the finger passed the word's letters in order, and weighs in how common the word is.
  * It is a pure calculation: it never reads an editor, stores or logs a path, learns, or uses a network.
+ * [layout] follows the keyboard's size and must hold all 26 letters.
  * The caller must not collect a path at all in a private or number field.
  */
-internal class SwipeDecoder(lexicon: SwipeLexicon, private val layout: SwipeLayout) {
+internal class SwipeDecoder(lexicon: SwipeLexicon, var layout: SwipeLayout) {
     private class Entry(val word: String, val keys: String, val prior: Double)
 
     private val byEnds = HashMap<Int, MutableList<Entry>>()
@@ -50,7 +51,7 @@ internal class SwipeDecoder(lexicon: SwipeLexicon, private val layout: SwipeLayo
         val top = ln(max(1, lexicon.maxFrequency).toDouble())
         lexicon.words.forEach { item ->
             val keys = item.keys
-            if (keys.length >= 2 && keys.all { it in layout.centers }) {
+            if (keys.length >= 2) {
                 val prior = (ln(max(1, item.frequency).toDouble()) - top) * PRIOR_CURVE +
                     (item.frequency - lexicon.maxFrequency) * PRIOR_LINEAR
                 byEnds.getOrPut(ends(keys.first(), keys.last())) { mutableListOf() }

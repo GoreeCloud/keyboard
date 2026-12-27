@@ -12,6 +12,7 @@ import sys
 
 SOURCE_SHA256 = "0f78dd455b532be169a23f233227b811fabced4b5bd7fc9c40cc05839793bcbd"
 LIMIT = 50_000
+NAME_MARGIN = 40
 WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)*")
 # Also left out by GoreeCloud, because the source does not mark them.
 BLOCKED = {"bitch", "bitches", "dyke", "dykes", "rapes", "retard", "retarded", "retards"}
@@ -33,7 +34,7 @@ SHORT = {"a", "i", "am", "an", "as", "at", "ax", "be", "by", "do", "go", "ha", "
 def build(raw: bytes) -> str:
     if hashlib.sha256(raw).hexdigest() != SOURCE_SHA256:
         raise SystemExit("The source file does not match the pinned checksum.")
-    best = {}
+    forms = {}
     for line in gzip.decompress(raw).decode("utf-8").splitlines():
         if not line.startswith(" word="):
             continue
@@ -49,8 +50,14 @@ def build(raw: bytes) -> str:
             continue
         if key in BLOCKED:
             continue
-        if key not in best or frequency > best[key][1]:
-            best[key] = (word, frequency)
+        forms.setdefault(key, {})[word] = frequency
+    best = {}
+    for key, found in forms.items():
+        word, frequency = max(found.items(), key=lambda item: (item[1], item[0]))
+        # "march" and "March": write the ordinary word unless the name is far more common.
+        if found.get(key, 0) and found[key] >= frequency - NAME_MARGIN:
+            word = key
+        best[key] = (word, frequency)
     for frequency, words in ADDED.items():
         for word in words.split():
             if word.lower() not in best or best[word.lower()][1] < frequency:

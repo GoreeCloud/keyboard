@@ -1,16 +1,23 @@
 package com.goreecloud.keyboard
 
 import android.content.Intent
-import com.goreecloud.keyboard.typing.SuggestionScope
+import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
+import android.os.SystemClock
+import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -22,6 +29,21 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.goreecloud.keyboard.clipboard.ClipboardStore
+import com.goreecloud.keyboard.clipboard.clipColor
+import com.goreecloud.keyboard.live.Casing
+import com.goreecloud.keyboard.live.EditorPort
+import com.goreecloud.keyboard.live.EmojiCatalog
+import com.goreecloud.keyboard.live.RecentEmoji
+import com.goreecloud.keyboard.live.TypingController
+import com.goreecloud.keyboard.live.TypingData
+import com.goreecloud.keyboard.live.typingRules
+import com.goreecloud.keyboard.settings.KeyboardSettings
+import com.goreecloud.keyboard.surface.KeyBox
+import com.goreecloud.keyboard.surface.KeyKind
+import com.goreecloud.keyboard.swipe.SwipeLayout
+import com.goreecloud.keyboard.swipe.SwipePoint
+import com.goreecloud.keyboard.typing.SuggestionScope
 
 class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -32,15 +54,43 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     override val savedStateRegistry: SavedStateRegistry get() = saved.savedStateRegistry
 
     private var sequence = 0L
-    private val session = mutableStateOf(Session(0, EditorPolicy.from(0, 0), false))
+    private val none = Session(0, EditorPolicy.from(0, 0), false)
+    private var screen by mutableStateOf(KeyboardScreen(none))
+    private val session get() = screen.session
+    private var inputType = 0
+    private var cursor = -1
     private var selected = false
+    private var autoShift = false
     private var diagnosticAllowed = false
     private var view: ComposeView? = null
+    private val typing = TypingController { currentInputConnection?.let(::Port) }
+    private val recentStore by lazy { getSharedPreferences("keyboard_recent_emoji_v1", MODE_PRIVATE) }
     private val rhythm = RhythmExperiment(this) {
-        val s = session.value
+        val s = session
         if (s.active && !s.policy.privateField) currentInputConnection?.let {
             SuggestionScope(it, s.generation)
         } else null
+    }
+
+    /** Only the editor that has focus, only for the current key press. Nothing it returns is stored or logged. */
+    private inner class Port(private val connection: InputConnection) : EditorPort {
+        override fun before(count: Int): String? = connection.getTextBeforeCursor(count, 0)?.toString()
+        override fun after(count: Int): String? = connection.getTextAfterCursor(count, 0)?.toString()
+        override fun hasSelection(): Boolean = selected
+        override fun commit(text: String): Boolean = connection.commitText(text, 1).also { if (it) selected = false }
+        override fun replaceBefore(count: Int, text: String): Boolean {
+            if (selected) return false
+            connection.beginBatchEdit()
+            try {
+                if (count > 0 && !connection.deleteSurroundingText(count, 0)) return false
+                return text.isEmpty() || connection.commitText(text, 1)
+            } finally { connection.endBatchEdit() }
+        }
+        override fun moveBy(characters: Int): Boolean {
+            if (cursor < 0) return false
+            val next = (cursor + characters).coerceAtLeast(0)
+            return connection.setSelection(next, next).also { if (it) cursor = next }
+        }
     }
 
     override fun onCreate() {
@@ -48,7 +98,10 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         saved.performAttach()
         saved.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        KeyboardSettings.open(this)
+        TypingData.load(this)
     }
+
     // Compose's window recomposer resolves the owner from the IME window's content
     // root (not necessarily the ComposeView). InputMethodService is not an Activity.
     private fun installWindowOwners() {
@@ -69,19 +122,13 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             root.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             root.setContent {
                 KeyboardTheme {
-                    val s = session.value
-                    if (rhythm.eligible) {
-                        rhythm.Panel(s.generation) { if (valid(s.generation)) requestHideSelf(0) }
-                    } else KeyboardSurface(s, onText = { value -> insert(s.generation, value) },
-                        onDelete = { delete(s.generation) }, onAction = { action(s.generation) },
-                        onSettings = { if (valid(s.generation)) openSettings() },
-                        onSwitch = { if (valid(s.generation)) getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
-                        onHide = { if (valid(s.generation)) requestHideSelf(0) },
-                        onCharacter = { c, expected -> insertCharacter(s.generation, expected, c) },
-                        onMode = { expected, action -> changeMode(s.generation, expected, action) })
+                    val shown = screen
+                    if (rhythm.eligible) rhythm.Panel(shown.session.generation) { if (valid(shown.session.generation)) requestHideSelf(0) }
+                    else KeyboardSurface(shown.copy(canSwipe = shown.helps && KeyboardSettings.choices.swipe && TypingData.ready), handler)
+                    val dark = LocalKeyboardColors.current.dark
                     SideEffect {
-                        ModeDiagnostics.event(diagnosticAllowed && session.value == s,
-                            ModeTrace.RENDER, s.generation, s.mode)
+                        window?.window?.let { WindowInsetsControllerCompat(it, it.decorView).isAppearanceLightNavigationBars = !dark }
+                        ModeDiagnostics.event(diagnosticAllowed && session == shown.session, ModeTrace.RENDER, shown.session.generation, shown.session.mode)
                     }
                 }
             }
@@ -89,34 +136,50 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     }
     override fun onEvaluateFullscreenMode() = false
 
-    private fun begin(info: EditorInfo?) {
+    private fun begin(info: EditorInfo?, opened: Boolean) {
         sequence++
+        inputType = info?.inputType ?: 0
+        cursor = info?.initialSelEnd ?: -1
         selected = info != null && info.initialSelStart >= 0 && info.initialSelEnd >= 0 &&
             info.initialSelStart != info.initialSelEnd
-        val type = info?.inputType ?: 0
-        val policy = EditorPolicy.from(type, info?.imeOptions ?: 0,
+        autoShift = false
+        val policy = EditorPolicy.from(inputType, info?.imeOptions ?: 0,
             info?.actionId ?: 0, !info?.actionLabel.isNullOrEmpty())
-        val analyticsAllowed = info != null && policy.allowsUsageAnalytics(type)
+        val analyticsAllowed = info != null && policy.allowsUsageAnalytics(inputType)
         diagnosticAllowed = ModeDiagnostics.allowed(info) && !policy.privateField
-        session.value = Session(sequence, policy, info != null, analyticsAllowed)
+        secure(false)
+        val rules = typingRules(inputType, policy, KeyboardSettings.choices)
+        screen = KeyboardScreen(Session(sequence, policy, info != null, analyticsAllowed),
+            helps = rules.swipe, emoji = screen.emoji, recent = screen.recent,
+            offerSwitch = shouldOfferSwitchingToNextInputMethod(), opened = screen.opened + if (opened) 1 else 0)
+        TypingData.load(this)
+        typing.words = TypingData.words
+        typing.start(rules)
+        settle()
         rhythm.configure(info, sequence)
-        ModeDiagnostics.event(diagnosticAllowed, ModeTrace.BEGIN, sequence, session.value.mode)
+        ModeDiagnostics.event(diagnosticAllowed, ModeTrace.BEGIN, sequence, session.mode)
     }
+
     private fun end() {
         rhythm.stop()
-        ModeDiagnostics.event(diagnosticAllowed, ModeTrace.END, sequence, session.value.mode)
+        ModeDiagnostics.event(diagnosticAllowed, ModeTrace.END, sequence, session.mode)
         diagnosticAllowed = false
         sequence++
         selected = false
-        session.value = Session(sequence, EditorPolicy.from(0, 0), false)
+        cursor = -1
+        inputType = 0
+        typing.start(typingRules(0, none.policy, KeyboardSettings.choices))
+        secure(false)
+        screen = KeyboardScreen(none.copy(generation = sequence), emoji = screen.emoji, recent = screen.recent, opened = screen.opened)
     }
+
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
-        begin(attribute)
+        begin(attribute, opened = false)
     }
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        begin(info)
+        begin(info, opened = !restarting)
     }
     override fun onFinishInputView(finishingInput: Boolean) {
         end()
@@ -130,80 +193,194 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         selected = newSelStart >= 0 && newSelEnd >= 0 && newSelStart != newSelEnd
+        cursor = newSelEnd
+        if (session.active && !rhythm.eligible) {
+            typing.selectionChanged()
+            settle()
+        }
         rhythm.selection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
     }
-    private fun valid(generation: Long): Boolean = session.value.active && session.value.generation == generation
-    private fun editable(generation: Long): Boolean = !rhythm.eligible && valid(generation) && session.value.policy.layout != Layout.UNSUPPORTED
-    private fun recordUsage(generation: Long, feature: UsageFeature) {
-        if (!valid(generation) || !session.value.analyticsAllowed || currentInputConnection == null) return
+
+    private fun valid(generation: Long): Boolean = session.active && session.generation == generation
+    private val editable get() = !rhythm.eligible && session.active && session.policy.layout != Layout.UNSUPPORTED
+
+    /** Shows the suggestions and the capital that belong to the text at the cursor now. */
+    private fun settle() {
+        if (typing.words !== TypingData.words) { typing.words = TypingData.words; typing.refresh() }
+        val mode = session.mode
+        var next = session
+        if (session.policy.layout == Layout.TEXT && !mode.symbols && mode.letterCase != LetterCase.CAPS_LOCK && KeyboardSettings.choices.capitals) {
+            // Only where the text box itself asks for capitals.
+            val wants = inputType and CAPITALS != 0 && !session.policy.privateField &&
+                (currentInputConnection?.getCursorCapsMode(inputType) ?: 0) != 0
+            if (wants && mode.letterCase == LetterCase.LOWER) {
+                next = session.copy(mode = mode.copy(letterCase = LetterCase.SHIFT)); autoShift = true
+            } else if (!wants && autoShift && mode.letterCase == LetterCase.SHIFT) {
+                next = session.copy(mode = mode.copy(letterCase = LetterCase.LOWER)); autoShift = false
+            }
+        }
+        screen = screen.copy(session = next, strip = typing.strip)
+    }
+
+    private fun recordUsage(feature: UsageFeature) {
+        if (!session.active || !session.analyticsAllowed || currentInputConnection == null) return
         KeyboardAnalytics.ledger(this).record(feature, permitted = true)
     }
-    private fun changeMode(generation: Long, expected: KeyboardMode, action: SessionModeAction) {
+
+    private fun changeMode(action: SessionModeAction, explicit: Boolean = true) {
         if (rhythm.eligible) return
-        val current = session.value
+        val current = session
         val trace = when (action) {
             SessionModeAction.SHIFT -> ModeTrace.SHIFT_REQUEST
             SessionModeAction.CAPS_LOCK -> ModeTrace.CAPS_REQUEST
             SessionModeAction.SYMBOLS -> ModeTrace.SYMBOLS_REQUEST
-            SessionModeAction.CHARACTER_COMMITTED -> return
+            SessionModeAction.CHARACTER_COMMITTED -> null
         }
-        ModeDiagnostics.event(diagnosticAllowed, trace, current.generation, current.mode)
-        if (current.mode != expected) {
-            ModeDiagnostics.event(diagnosticAllowed, ModeTrace.REJECT, current.generation, current.mode)
-            return
-        }
-        val change = current.changeMode(generation, action)
+        trace?.let { ModeDiagnostics.event(diagnosticAllowed, it, current.generation, current.mode) }
+        val change = current.changeMode(current.generation, action)
         if (change == null) {
             ModeDiagnostics.event(diagnosticAllowed, ModeTrace.REJECT, current.generation, current.mode)
             return
         }
-        session.value = change.session
-        ModeDiagnostics.event(diagnosticAllowed, ModeTrace.APPLIED, current.generation, change.session.mode)
-        change.usage?.let {
-            recordUsage(generation, it)
-            ModeDiagnostics.event(diagnosticAllowed && valid(generation),
-                ModeTrace.USAGE_DONE, generation, change.session.mode)
+        autoShift = false
+        screen = screen.copy(session = change.session)
+        if (trace != null) ModeDiagnostics.event(diagnosticAllowed, ModeTrace.APPLIED, current.generation, change.session.mode)
+        change.usage?.takeIf { explicit }?.let {
+            recordUsage(it)
+            ModeDiagnostics.event(diagnosticAllowed && valid(current.generation), ModeTrace.USAGE_DONE, current.generation, change.session.mode)
         }
     }
-    private fun insertCharacter(generation: Long, expected: KeyboardMode, c: Char) {
-        if (rhythm.eligible) return
-        val current = session.value
-        val text = current.characterFor(generation, expected, c) ?: return
-        if (currentInputConnection?.commitText(text, 1) == true) {
-            selected = false
-            // Never mutate a replacement session if the IPC triggered a lifecycle transition.
-            val latest = session.value
-            if (latest == current) {
-                latest.changeMode(generation, SessionModeAction.CHARACTER_COMMITTED)?.let {
-                    session.value = it.session
+
+    private val handler = object : KeyboardHandler {
+        override fun key(key: KeyBox) {
+            if (!editable) return
+            if (screen.panel == Panel.EMOJI_SEARCH && search(key)) return
+            when (key.kind) {
+                KeyKind.LETTER -> character(session.mode.character(key.id[0]))
+                KeyKind.DIGIT, KeyKind.SYMBOL, KeyKind.PUNCTUATION -> character(key.id)
+                KeyKind.SPACE -> {
+                    typing.space(SystemClock.uptimeMillis())
+                    if (session.mode.symbols) changeMode(SessionModeAction.SYMBOLS, explicit = false)
+                    settle()
                 }
+                KeyKind.DELETE -> delete()
+                KeyKind.SHIFT -> changeMode(SessionModeAction.SHIFT)
+                KeyKind.MODE -> { changeMode(SessionModeAction.SYMBOLS); settle() }
+                KeyKind.ACTION -> action()
             }
         }
+
+        override fun capsLock() { if (editable) changeMode(SessionModeAction.CAPS_LOCK) }
+
+        override fun character(text: String) {
+            if (!editable) return
+            if (typing.character(text) && session.mode.letterCase == LetterCase.SHIFT) changeMode(SessionModeAction.CHARACTER_COMMITTED)
+            settle()
+        }
+
+        override fun swipe(path: List<SwipePoint>, layout: SwipeLayout): Boolean {
+            if (!editable) return false
+            val decoder = TypingData.decoder ?: return false
+            decoder.layout = layout
+            typing.decoder = decoder
+            typing.words = TypingData.words
+            val casing = when (session.mode.letterCase) {
+                LetterCase.LOWER -> Casing.AS_LISTED; LetterCase.SHIFT -> Casing.CAPITAL; LetterCase.CAPS_LOCK -> Casing.UPPER
+            }
+            val done = typing.swipe(path, casing)
+            if (done && session.mode.letterCase == LetterCase.SHIFT) changeMode(SessionModeAction.CHARACTER_COMMITTED)
+            settle()
+            return done
+        }
+
+        override fun moveCursor(steps: Int) { if (editable) { typing.moveCursor(steps); settle() } }
+        override fun deleteWords(count: Int) { if (editable) { typing.deleteWords(count); settle() } }
+        override fun endDeleteWords() = typing.endDeleteWords()
+        override fun choose(index: Int) { if (editable) { typing.choose(index); settle() } }
+
+        override fun panel(panel: Panel) {
+            if (!session.active || session.policy.privateField && panel != Panel.NONE) return
+            secure(panel == Panel.SAVED)
+            screen = screen.copy(panel = panel, query = "", saved = SavedState.Loading)
+            when (panel) {
+                Panel.EMOJI, Panel.EMOJI_SEARCH -> {
+                    if (screen.recent.isEmpty()) screen = screen.copy(recent = RecentEmoji.decode(recentStore.getString("recent", null)))
+                    if (screen.emoji == null) screen = screen.copy(emoji = loadEmoji())
+                }
+                Panel.SAVED -> screen = screen.copy(saved = loadSaved())
+                Panel.NONE -> settle()
+            }
+        }
+
+        override fun emoji(text: String) {
+            if (!editable) return
+            typing.character(text)
+            val recent = RecentEmoji.add(screen.recent, text)
+            recentStore.edit().putString("recent", RecentEmoji.encode(recent)).apply()
+            screen = screen.copy(recent = recent)
+            settle()
+        }
+
+        override fun paste(clip: PanelClip) { if (editable) { typing.character(clip.text); settle() } }
+        override fun settings() {
+            startActivity(Intent(this@KeyboardService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        override fun switchKeyboard() { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
     }
-    private fun insert(generation: Long, text: String) {
-        if (!editable(generation)) return
-        if (currentInputConnection?.commitText(text, 1) == true) selected = false
+
+    /** Keys go to the emoji search instead of the text box. False for keys that keep their usual meaning. */
+    private fun search(key: KeyBox): Boolean {
+        val query = when (key.kind) {
+            KeyKind.LETTER -> screen.query + key.id
+            KeyKind.SPACE -> screen.query + " "
+            KeyKind.DELETE -> screen.query.dropLast(1)
+            KeyKind.ACTION -> { handler.panel(Panel.NONE); return true }
+            KeyKind.SHIFT, KeyKind.MODE -> return true
+            else -> screen.query
+        }
+        screen = screen.copy(query = query.trimStart().take(24))
+        return true
     }
-    private fun delete(generation: Long) {
-        if (!editable(generation)) return
+
+    private fun loadEmoji(): EmojiCatalog? = runCatching {
+        val paint = Paint()
+        assets.open(EmojiCatalog.ASSET).use { EmojiCatalog.read(it, paint::hasGlyph) }
+    }.getOrNull()
+
+    private fun loadSaved(): SavedState = try {
+        val items = ClipboardStore(this).load().active(System.currentTimeMillis()).items
+        SavedState.Ready(items.sortedByDescending { it.pinned }.map { PanelClip(it.title, it.text, clipColor(it.color), it.pinned) })
+    } catch (_: Exception) { SavedState.Unavailable }
+
+    /** Saved items can be personal, so screenshots and screen recordings leave them out. */
+    private fun secure(on: Boolean) {
+        window?.window?.let {
+            if (on) it.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else it.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    private fun delete() {
         val connection = currentInputConnection ?: return
         if (selected) {
             if (connection.commitText("", 1)) selected = false
-        } else if (!connection.deleteSurroundingTextInCodePoints(1, 0)) {
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            typing.edited()
+        } else if (!typing.undo() && !typing.deleteOne()) {
+            if (!connection.deleteSurroundingTextInCodePoints(1, 0)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            typing.edited()
         }
+        settle()
     }
-    private fun action(generation: Long) {
-        if (!editable(generation)) return
+
+    private fun action() {
         val connection = currentInputConnection ?: return
-        val requested = session.value.policy.action
+        val requested = session.policy.action
         if (requested != null) connection.performEditorAction(requested)
-        else if (session.value.policy.layout == Layout.TEXT) connection.commitText("\n", 1)
+        else if (session.policy.layout == Layout.TEXT) connection.commitText("\n", 1)
         else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        typing.edited()
+        settle()
     }
-    private fun openSettings() {
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
+
     override fun onDestroy() {
         end()
         view?.disposeComposition()
@@ -211,5 +388,10 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         store.clear()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val CAPITALS = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_CAP_WORDS or
+            InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
     }
 }

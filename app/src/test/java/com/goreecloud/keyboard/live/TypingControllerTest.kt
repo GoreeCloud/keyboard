@@ -1,0 +1,213 @@
+package com.goreecloud.keyboard.live
+
+import com.goreecloud.keyboard.swipe.SwipeDecoder
+import com.goreecloud.keyboard.swipe.SwipeLayout
+import com.goreecloud.keyboard.swipe.SwipeLexicon
+import com.goreecloud.keyboard.swipe.SwipePoint
+import com.goreecloud.keyboard.swipe.SwipeWord
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TypingControllerTest {
+    private class FakeEditor(var text: String = "", var cursor: Int = text.length) : EditorPort {
+        var selection = false
+        var reads = 0
+        var broken = false
+        override fun before(count: Int): String? { reads++; return if (broken) null else text.substring(maxOf(0, cursor - count), cursor) }
+        override fun after(count: Int): String? { reads++; return if (broken) null else text.substring(cursor, minOf(text.length, cursor + count)) }
+        override fun hasSelection() = selection
+        override fun commit(text: String): Boolean {
+            this.text = this.text.substring(0, cursor) + text + this.text.substring(cursor); cursor += text.length; return true
+        }
+        override fun replaceBefore(count: Int, text: String): Boolean {
+            if (count > cursor) return false
+            this.text = this.text.substring(0, cursor - count) + text + this.text.substring(cursor); cursor += text.length - count; return true
+        }
+        override fun moveBy(characters: Int): Boolean { cursor = (cursor + characters).coerceIn(0, text.length); return true }
+    }
+
+    private val lexicon = SwipeLexicon(listOf("the" to 222, "I" to 196, "to" to 190, "don't" to 185, "at" to 180, "too" to 170, "hello" to 150,
+        "help" to 149, "English" to 144, "dinner" to 120, "tomorrow" to 120, "tom" to 100).map { SwipeWord(it.first, it.second) })
+    private val everything = TypingRules(swipe = true, suggest = true, fix = true, prose = true, readsNearby = true)
+
+    private fun controller(editor: FakeEditor, rules: TypingRules = everything) = TypingController { editor }.apply {
+        words = WordHelper(lexicon); decoder = SwipeDecoder(lexicon, SwipeLayout.qwerty()); start(rules)
+    }
+    private fun path(word: String): List<SwipePoint> {
+        val centers = SwipeLayout.qwerty().centers
+        val keys = word.map { centers.getValue(it) }
+        return keys.zipWithNext().flatMap { (a, b) -> (0..8).map { SwipePoint(a.x + (b.x - a.x) * it / 8, a.y + (b.y - a.y) * it / 8) } }
+    }
+    private fun TypingController.type(text: String) = text.forEach { if (it == ' ') space(0) else character(it.toString()) }
+
+    @Test fun swipedWordsGetSpacesAndUndoRestoresTheText() {
+        val editor = FakeEditor("Dinner")
+        val typing = controller(editor)
+        assertTrue(typing.swipe(path("at"), Casing.AS_LISTED))
+        assertEquals("Dinner at", editor.text)
+        assertTrue(typing.swipe(path("hello"), Casing.AS_LISTED))
+        assertEquals("Dinner at hello", editor.text)
+        assertTrue(typing.undo())
+        assertEquals("Dinner at", editor.text)
+        assertFalse("only the last word is undone", typing.undo())
+    }
+
+    @Test fun anotherWordReplacesTheSwipedOne() {
+        val editor = FakeEditor("go ")
+        val typing = controller(editor)
+        typing.swipe(path("to"), Casing.AS_LISTED)
+        val other = typing.strip.chips.indexOfFirst { it?.text == "too" }
+        assertTrue(typing.choose(other))
+        assertEquals("go too", editor.text)
+        assertEquals("too", typing.strip.chips[1]?.text)
+        assertTrue(typing.undo())
+        assertEquals("go ", editor.text)
+    }
+
+    @Test fun aLetterAfterASwipeStartsANewWordButPunctuationDoesNot() {
+        val editor = FakeEditor()
+        val typing = controller(editor)
+        typing.swipe(path("hello"), Casing.CAPITAL)
+        typing.character(",")
+        assertEquals("Hello,", editor.text)
+        typing.swipe(path("hello"), Casing.UPPER)
+        typing.character("a")
+        assertEquals("Hello, HELLO a", editor.text)
+    }
+
+    @Test fun aSwipeIsNotUndoneAfterTheTextChanged() {
+        val editor = FakeEditor()
+        val typing = controller(editor)
+        typing.swipe(path("hello"), Casing.AS_LISTED)
+        editor.text = "other text"; editor.cursor = 10
+        assertFalse(typing.undo())
+        assertEquals("other text", editor.text)
+        typing.swipe(path("hello"), Casing.AS_LISTED)
+        editor.cursor = 3
+        typing.selectionChanged()
+        assertFalse(typing.choose(0))
+        assertEquals("other text hello", editor.text)
+    }
+
+    @Test fun slipsAreFixedAndDeleteBringsBackWhatWasTyped() {
+        val editor = FakeEditor()
+        val typing = controller(editor)
+        typing.type("teh ")
+        assertEquals("the ", editor.text)
+        assertEquals(Chip("teh", ChipKind.KEEP_TYPED), typing.strip.chips[0])
+        assertTrue(typing.undo())
+        assertEquals("teh ", editor.text)
+        typing.type("dont english i ")
+        assertEquals("teh don't English I ", editor.text)
+    }
+
+    @Test fun namesCodesAndUnknownFieldsAreLeftAlone() {
+        val editor = FakeEditor("see ")
+        val typing = controller(editor)
+        typing.type("Teh teh2 x_teh ")
+        assertEquals("see Teh teh2 x_teh ", editor.text)
+        val plain = FakeEditor()
+        val off = controller(plain, TypingRules(readsNearby = true))
+        off.type("teh  ")
+        assertEquals("teh  ", plain.text)
+        assertTrue(off.strip.chips.isEmpty())
+        assertFalse(off.swipe(path("hello"), Casing.AS_LISTED))
+    }
+
+    @Test fun privateFieldsAreNeverRead() {
+        val editor = FakeEditor("secret")
+        val typing = controller(editor, TypingRules())
+        editor.reads = 0
+        typing.type("a b ")
+        typing.swipe(path("hello"), Casing.AS_LISTED); typing.undo(); typing.deleteOne(); typing.deleteWords(3); typing.moveCursor(-2)
+        typing.selectionChanged(); typing.refresh()
+        assertEquals("secreta b ", editor.text)
+        assertEquals(0, editor.reads)
+        assertTrue(typing.strip.chips.isEmpty())
+    }
+
+    @Test fun twoQuickSpacesMakeAFullStop() {
+        val editor = FakeEditor("hello")
+        val typing = controller(editor)
+        typing.space(1000); typing.space(1300)
+        assertEquals("hello. ", editor.text)
+        typing.space(1400)
+        assertEquals("hello.  ", editor.text)
+        val slow = FakeEditor("hello")
+        controller(slow).apply { space(1000); space(1900) }
+        assertEquals("hello  ", slow.text)
+    }
+
+    @Test fun choosingFinishesTheWord() {
+        val editor = FakeEditor("see you ")
+        val typing = controller(editor)
+        typing.type("tom")
+        assertEquals(Chip("tom", ChipKind.MAIN), typing.strip.chips[1])
+        assertTrue(typing.choose(typing.strip.chips.indexOfFirst { it?.text == "tomorrow" }))
+        assertEquals("see you tomorrow ", editor.text)
+    }
+
+    @Test fun suggestionsStopInsideAWordAndWithASelection() {
+        val editor = FakeEditor("tomorrow", 3)
+        val typing = controller(editor)
+        typing.refresh()
+        assertTrue(typing.strip.chips.isEmpty())
+        editor.cursor = 8; editor.selection = true
+        typing.refresh()
+        assertTrue(typing.strip.chips.isEmpty())
+    }
+
+    @Test fun wordsCanBeDeletedBySlidingAndReturned() {
+        val editor = FakeEditor("one two  three")
+        val typing = controller(editor)
+        typing.deleteWords(2)
+        assertEquals("one ", editor.text)
+        typing.deleteWords(1)
+        assertEquals("one two  ", editor.text)
+        typing.deleteWords(9)
+        assertEquals("", editor.text)
+        typing.deleteWords(0)
+        assertEquals("one two  three", editor.text)
+        typing.endDeleteWords()
+        typing.deleteWords(1)
+        assertEquals("one two  ", editor.text)
+    }
+
+    @Test fun emojiAreOneStepForDeleteAndForTheCursor() {
+        val editor = FakeEditor("a👨‍👩‍👧é")
+        val typing = controller(editor)
+        typing.moveCursor(-1)
+        assertEquals(editor.text.length - 1, editor.cursor)
+        assertTrue(typing.deleteOne())
+        assertTrue(editor.text.startsWith("a") && editor.text.length < "a👨‍👩‍👧é".length)
+        typing.moveCursor(-50)
+        assertEquals(0, editor.cursor)
+        typing.moveCursor(50)
+        assertEquals(editor.text.length, editor.cursor)
+    }
+
+    @Test fun anEditorThatSaysNothingStillTakesText() {
+        val editor = FakeEditor().apply { broken = true }
+        val typing = controller(editor)
+        typing.type("teh ")
+        assertTrue(typing.swipe(path("hello"), Casing.AS_LISTED))
+        assertEquals("teh hello", editor.text)
+        assertFalse(typing.undo())
+        assertFalse(typing.deleteOne())
+    }
+
+    @Test fun nothingHappensWithoutAnEditor() {
+        val typing = TypingController { null }.apply { start(everything) }
+        assertFalse(typing.character("a")); assertFalse(typing.space(0)); assertFalse(typing.undo()); assertFalse(typing.choose(0))
+        assertNull(typing.strip.chips.firstOrNull())
+    }
+
+    @Test fun wordAtEndKnowsWhereWordsBegin() {
+        mapOf("say hello" to "hello", "don't" to "don't", "a1b" to "", "x@home" to "", "(yes" to "yes", "naïve" to "", "" to "", "end " to "")
+            .forEach { (text, word) -> assertEquals(text, word, TypingController.wordAtEnd(text)) }
+        assertTrue(TypingController.sentenceStart("Done. ")); assertTrue(TypingController.sentenceStart("a\n")); assertFalse(TypingController.sentenceStart("and "))
+    }
+}
