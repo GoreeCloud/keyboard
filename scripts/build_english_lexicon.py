@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Build the bundled US English word list from the Android Open Source Project's list.
+
+Input: en_US_wordlist.combined.gz from platform/packages/inputmethods/LatinIME/dictionaries
+(Apache License 2.0). The file is checked against a pinned SHA-256 before it is read.
+Usage: build_english_lexicon.py <en_US_wordlist.combined.gz> <output.tsv>
+"""
+import gzip
+import hashlib
+import re
+import sys
+
+SOURCE_SHA256 = "0f78dd455b532be169a23f233227b811fabced4b5bd7fc9c40cc05839793bcbd"
+LIMIT = 50_000
+WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)*")
+# Also left out by GoreeCloud, because the source does not mark them.
+BLOCKED = {"bitch", "bitches", "dyke", "dykes", "rapes", "retard", "retarded", "retards"}
+LEFT_OUT = ("offensive", "australian", "babytalk")
+# Everyday words that the 2014 source lacks or ranks too low. Chosen by GoreeCloud; the frequency is our estimate.
+ADDED = {
+    130: "app apps grandma grandpa yep nope",
+    118: "emoji emojis covid grandkids takeout carpool uber y'all lol dropoff texted yall",
+    105: "swiping swiped selfie selfies earbuds smartwatch chatbot crypto Bitcoin hashtag unsubscribe burrito burritos "
+         "quesadilla sriracha Reddit Instagram TikTok WhatsApp Venmo Lyft DoorDash Instacart AirPods Roomba omg brb idk",
+    90: "livestream unfriend vape vaping keto staycation meetup influencer deepfake telehealth sanitizer homelab "
+        "GoreeCloud Goree",
+}
+SHORT = {"a", "i", "am", "an", "as", "at", "ax", "be", "by", "do", "go", "ha", "he", "hi", "if", "in", "is", "it",
+         "me", "my", "no", "of", "oh", "ok", "on", "or", "ox", "so", "to", "tv", "up", "us", "we", "uh", "um", "ma", "pa",
+         "id", "pm", "ad", "ex", "ah", "eh", "yo"}
+
+
+def build(raw: bytes) -> str:
+    if hashlib.sha256(raw).hexdigest() != SOURCE_SHA256:
+        raise SystemExit("The source file does not match the pinned checksum.")
+    best = {}
+    for line in gzip.decompress(raw).decode("utf-8").splitlines():
+        if not line.startswith(" word="):
+            continue
+        fields = dict(part.split("=", 1) for part in line.strip().split(",") if "=" in part)
+        word, frequency = fields["word"], int(fields["f"])
+        # Words the source marks as offensive carry that flag or frequency 0: a swipe must never surprise with one.
+        if any(flag in fields.get("flags", "") for flag in LEFT_OUT) or frequency < 1 or len(word) > 24 or not WORD.fullmatch(word):
+            continue
+        key = word.lower()
+        if len(key) <= 2 and key not in SHORT:
+            continue
+        if len(word) > 1 and word.isupper() and len(word) > 5:
+            continue
+        if key in BLOCKED:
+            continue
+        if key not in best or frequency > best[key][1]:
+            best[key] = (word, frequency)
+    for frequency, words in ADDED.items():
+        for word in words.split():
+            if word.lower() not in best or best[word.lower()][1] < frequency:
+                best[word.lower()] = (word, frequency)
+    chosen = sorted(best.values(), key=lambda item: (-item[1], item[0].lower()))[:LIMIT]
+    head = ["# US English words with relative frequency (1-255), most common first.",
+            "# Source: Android Open Source Project, LatinIME en_US_wordlist.combined version 54.",
+            "# Copyright (c) 2008-2014, The Android Open Source Project. Licensed under the Apache License 2.0.",
+            "# Changed by GoreeCloud: filtered, shortened and given newer everyday words by scripts/build_english_lexicon.py.",
+            f"# Source SHA-256: {SOURCE_SHA256}"]
+    return "\n".join(head + [f"{word}\t{frequency}" for word, frequency in chosen]) + "\n"
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        raise SystemExit(__doc__)
+    with open(sys.argv[1], "rb") as source:
+        text = build(source.read())
+    with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as target:
+        target.write(text)
+    print(text.count("\n") - 5, "words,", len(text), "bytes")
