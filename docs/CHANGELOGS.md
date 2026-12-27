@@ -1,5 +1,8 @@
 # Changelogs
 
+## 2026-12-27 — swipe typing, first part (not a release)
+- Added our own offline word finder for swipe typing, with a 50,000-word US English list from the Android Open Source Project (Apache 2.0). It is unit tested and **not connected to the keyboard yet**; see `docs/SWIPE_TYPING.md`.
+
 ## 2026-12-23 — development candidate (not a release)
 - Security: require fixed versions of build tools with published advisories. No shipped library had a known advisory. Kotlin moved from 2.3.10 to 2.4.21, with D8/R8 9.1.57, to clear the last one; see `docs/VALIDATION.md`.
 - Unified the clipboard, dictionary, documentation and browser hand-off work into one candidate that passed foundation and emulator checks at `175f0d3`.

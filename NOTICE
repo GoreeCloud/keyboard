@@ -4,4 +4,12 @@ Copyright (c) 2026 GoreeCloud
 Native neutral token mapping from GoreeCloud UI:
 https://github.com/GoreeCloud/gc-ui/blob/2c5642c197c84f63c8143888e822f8d67a5f950f/tokens/gc.tokens.json
 Source manifest identifies MIT; token values are alpha candidates, not evidence of UI acceptance.
-No upstream keyboard source, proprietary gesture library, models or third-party artwork imported.
+No upstream keyboard source code, proprietary gesture library, models or third-party artwork imported.
+
+US English word list: app/src/main/assets/lexicon/en_US.tsv
+Derived from the Android Open Source Project, platform/packages/inputmethods/LatinIME,
+dictionaries/en_US_wordlist.combined.gz (version 54).
+Copyright (c) 2008-2014, The Android Open Source Project.
+Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Changes: filtered, shortened to 50,000 words, given newer everyday words, and reformatted by scripts/build_english_lexicon.py.
+Only the word list was imported. The swipe decoder is GoreeCloud's own code.
