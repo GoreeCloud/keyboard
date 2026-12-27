@@ -47,9 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** First use: what it is, the two steps Android needs, and one swiped word. It can be left at any time. */
-@Composable internal fun SetupWizard(enabled: Boolean, selected: Boolean, allow: () -> Unit, choose: () -> Unit, finish: () -> Unit) {
+@Composable internal fun SetupWizard(enabled: Boolean, selected: Boolean, allow: () -> Unit, choose: () -> Unit, welcome: (Boolean) -> Unit, finish: () -> Unit) {
     var step by remember { mutableIntStateOf(0) }
     LaunchedEffect(selected) { if (selected && step == 1) step = 2 }
+    LaunchedEffect(step) { welcome(step == 0) }
     BackHandler(step > 0) { step-- }
     when (step) {
         0 -> Welcome(next = { step = if (selected) 2 else 1 }, later = finish)

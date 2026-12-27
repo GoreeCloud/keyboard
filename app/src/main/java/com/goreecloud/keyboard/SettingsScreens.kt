@@ -128,11 +128,14 @@ private fun detail(page: Page, choices: KeyboardChoices): String = when (page) {
         SwitchRow(Glyph.BOARD, "Buzz when pressed", null, c.buzz) { on -> set { it.copy(buzz = on) } }
         PageText("Swiping, suggestions and fixes are always off in password boxes.")
         PageHeading("Try it")
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.raised).padding(18.dp, 14.dp)) {
-            if (sample.isEmpty()) Text("Swipe or type here", Modifier.clearAndSetSemantics { }, colors.soft, fontSize = 17.sp)
-            BasicTextField(sample, { changeSample(it.take(500)) }, Modifier.fillMaxWidth().heightIn(min = 26.dp).semantics { contentDescription = "Type a sample" },
-                textStyle = TextStyle(colors.onKey, fontSize = 17.sp, lineHeight = 24.sp), cursorBrush = SolidColor(colors.accent),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences))
+        // The frame belongs to the text field, so that the whole box moves above the keyboard.
+        BasicTextField(sample, { changeSample(it.take(500)) }, Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().semantics { contentDescription = "Type a sample" },
+            textStyle = TextStyle(colors.onKey, fontSize = 17.sp, lineHeight = 24.sp), cursorBrush = SolidColor(colors.accent),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences)) { field ->
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.raised).padding(18.dp, 14.dp).heightIn(min = 26.dp)) {
+                if (sample.isEmpty()) Text("Swipe or type here", Modifier.clearAndSetSemantics { }, colors.soft, fontSize = 17.sp)
+                field()
+            }
         }
         PageText("This text is cleared when you leave.")
     }

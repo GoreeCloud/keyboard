@@ -43,10 +43,10 @@ private fun ribbon(line: List<Offset>, width: Float): Path {
         val nx = -(at.y - from.y) / length
         val ny = (at.x - from.x) / length
         val before = half(i - 1)
-        path.moveTo(from.x + nx * before, from.y + ny * before)
-        path.lineTo(from.x - nx * before, from.y - ny * before)
-        path.lineTo(at.x - nx * radius, at.y - ny * radius)
+        path.moveTo(from.x - nx * before, from.y - ny * before)
+        path.lineTo(from.x + nx * before, from.y + ny * before)
         path.lineTo(at.x + nx * radius, at.y + ny * radius)
+        path.lineTo(at.x - nx * radius, at.y - ny * radius)
         path.close()
     }
     return path

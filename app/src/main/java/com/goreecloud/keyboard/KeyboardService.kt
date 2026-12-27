@@ -3,6 +3,7 @@ package com.goreecloud.keyboard
 import android.content.Intent
 import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyEvent
@@ -15,6 +16,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.WindowInsetsControllerCompat
@@ -126,8 +128,15 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
                     if (rhythm.eligible) rhythm.Panel(shown.session.generation) { if (valid(shown.session.generation)) requestHideSelf(0) }
                     else KeyboardSurface(shown.copy(canSwipe = shown.helps && KeyboardSettings.choices.swipe && TypingData.ready), handler)
                     val dark = LocalKeyboardColors.current.dark
+                    val board = LocalKeyboardColors.current.board
                     SideEffect {
-                        window?.window?.let { WindowInsetsControllerCompat(it, it.decorView).isAppearanceLightNavigationBars = !dark }
+                        window?.window?.let {
+                            WindowInsetsControllerCompat(it, it.decorView).isAppearanceLightNavigationBars = !dark
+                            // The strip below the keys belongs to the keyboard, so it has the same color.
+                            it.isNavigationBarContrastEnforced = false
+                            @Suppress("DEPRECATION")
+                            it.navigationBarColor = board.toArgb()
+                        }
                         ModeDiagnostics.event(diagnosticAllowed && session == shown.session, ModeTrace.RENDER, shown.session.generation, shown.session.mode)
                     }
                 }
@@ -136,6 +145,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     }
     override fun onEvaluateFullscreenMode() = false
 
+    // From Android 13, the phone shows its own switch button below the keyboard.
     private fun begin(info: EditorInfo?, opened: Boolean) {
         sequence++
         inputType = info?.inputType ?: 0
@@ -151,7 +161,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         val rules = typingRules(inputType, policy, KeyboardSettings.choices)
         screen = KeyboardScreen(Session(sequence, policy, info != null, analyticsAllowed),
             helps = rules.swipe, emoji = screen.emoji, recent = screen.recent,
-            offerSwitch = shouldOfferSwitchingToNextInputMethod(), opened = screen.opened + if (opened) 1 else 0)
+            offerSwitch = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && shouldOfferSwitchingToNextInputMethod(), opened = screen.opened + if (opened) 1 else 0)
         TypingData.load(this)
         typing.words = TypingData.words
         typing.start(rules)

@@ -12,14 +12,16 @@ app=com.goreecloud.keyboard
 ime=$app/.KeyboardService
 page() { sh am start -W -f 0x24000000 -n "$app/.MainActivity" --es page "$1" >/dev/null; }
 
-# Middle of a labelled key, read from the accessibility tree of all windows.
-centre() {
-    sh uiautomator dump --windows /sdcard/kb.xml >/dev/null 2>&1 || true
-    sh cat /sdcard/kb.xml | tr '>' '\n' | grep -F "content-desc=\"$1\"" | head -1 |
+# Middle of a labelled control, read from the accessibility tree of all windows.
+tree="$(mktemp)"; trap 'rm -f "$tree"' EXIT
+look() { sh uiautomator dump --windows /sdcard/kb.xml >/dev/null 2>&1 || true; sh cat /sdcard/kb.xml | tr '>' '\n' > "$tree"; }
+place() {
+    { grep -iF "content-desc=\"$1\"" "$tree" || true; } | head -1 |
         sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}'
 }
+centre() { look; place "$1"; }
 declare -A at
-learn() { local k; for k in "$@"; do at[$k]="$(centre "$k")"; [[ -n "${at[$k]}" ]] || { echo "Missing key: $k" >&2; exit 1; }; done; }
+learn() { local k; look; for k in "$@"; do at[$k]="$(place "$k")"; [[ -n "${at[$k]}" ]] || { echo "Missing: $k" >&2; exit 1; }; done; }
 tap() { sh input tap ${at[$1]}; sleep 0.15; }
 # A swipe through the letters of a word. With a second argument, a picture is taken before the finger lifts.
 swipe() {
@@ -46,8 +48,7 @@ for look in light dark; do
     # The practice box is the last thing on the page.
     read -r x y <<< "$(centre 'Type a sample')"; sh input tap "$x" "$y"; sleep 2
     shot "$look-01-keyboard"
-    learn e h t n d i r s o l k y b a w g m Delete Shift Emoji "Saved items" "Number row" One-handed
-    at[Space]="$(centre Space)"
+    learn e h t n d i r s o l k y b a w g m Delete Space Emoji "Saved items"
     swipe dinner "$look-02-swiping"; shot "$look-03-swiped" 0.8
     swipe tonight 2>/dev/null || true
     tap t; tap e; tap h; shot "$look-04-suggestions"; tap Space; shot "$look-05-fixed"

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import com.goreecloud.keyboard.MainButton
 import com.goreecloud.keyboard.PanelText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -95,7 +96,7 @@ internal class OnlineDictionaryPanel(
             offer?.let { pending ->
                 PanelText("Look up: ${pending.term}")
                 PanelText("Destination: ${pending.provider.host}")
-                Button(onClick = { launch(pending) }) { Text("Open confirmed lookup") }
+                MainButton("Open confirmed lookup") { launch(pending) }
                 TextButton(onClick = { invalidate() }) { Text("Cancel online lookup") }
             }
         }

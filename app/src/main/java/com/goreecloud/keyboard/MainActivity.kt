@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private var analytics by mutableStateOf(UsageSnapshot())
     private var page by mutableStateOf(Page.HOME)
     private var setup by mutableStateOf(false)
+    private var welcome by mutableStateOf(true)
     private var sample by mutableStateOf("")
     private var personal by mutableStateOf<Set<String>?>(null)
     private var status by mutableStateOf("")
@@ -140,13 +141,13 @@ class MainActivity : ComponentActivity() {
                 val dark = LocalKeyboardColors.current.dark
                 SideEffect {
                     WindowInsetsControllerCompat(window, window.decorView).apply {
-                        // The first setup page is a full color field behind the status bar.
-                        isAppearanceLightStatusBars = !dark
+                        // The first setup page has a color field behind the status bar: dark in light mode, pale in dark mode.
+                        isAppearanceLightStatusBars = if (setup && welcome) dark else !dark
                         isAppearanceLightNavigationBars = !dark
                     }
                 }
                 Surface(Modifier.fillMaxSize(), color = LocalKeyboardColors.current.page) {
-                    if (setup) SetupWizard(enabled, selected, ::allow, ::pick) { KeyboardSettings.change { it.copy(setupDone = true) }; setup = false }
+                    if (setup) SetupWizard(enabled, selected, ::allow, ::pick, { welcome = it }) { KeyboardSettings.change { it.copy(setupDone = true) }; setup = false }
                     else key(page) { Current(version) }
                 }
             }
@@ -170,12 +171,9 @@ class MainActivity : ComponentActivity() {
                 PageText("Keyboard has no permission to use the internet, the microphone, your contacts or your files.")
                 PageText("To suggest, fix and undo words, it looks at a few characters beside the cursor while you type. It never does this in password boxes, and it never stores or logs what you type.")
                 PageText("It keeps only what you save yourself: your words, saved items, word packs, the last emoji you used and these settings. Saved words, items and packs are encrypted. Nothing is included in backups.")
-                Padded {
-                    AnalyticsPanel(analytics,
-                        onEnabled = { analytics = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
-                        onClear = { analytics = KeyboardAnalytics.ledger(this@MainActivity).clear() },
-                        onRefresh = { analytics = KeyboardAnalytics.ledger(this@MainActivity).snapshot() })
-                }
+                AnalyticsPanel(analytics,
+                    onEnabled = { analytics = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
+                    onClear = { analytics = KeyboardAnalytics.ledger(this@MainActivity).clear() })
             }
             Page.AI -> AiPage(back)
             Page.LABS -> LabsPage(back)
