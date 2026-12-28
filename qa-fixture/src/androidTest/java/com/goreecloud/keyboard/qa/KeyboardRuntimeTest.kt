@@ -28,6 +28,7 @@ class KeyboardRuntimeTest {
     private val ime = "$product/.KeyboardService"
     private var activeFixture: QaEditorActivity? = null
     private var lastTouch = "none"
+    private val PRIVATE_BOX = "Private box. Nothing is suggested or kept."
 
     private fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
@@ -79,7 +80,7 @@ class KeyboardRuntimeTest {
         "@#$%&*-+()!\"':;/?.,⇧⌫").map { it.toString() }.toSet() +
         setOf("Settings", "Switch", "Hide", "Shift", "Shift on", "Letters", "Numbers and symbols",
             "ABC", "?123", "English", "Space", "Delete", "Next", "Done", "Enter", "Caps lock on", "Caps lock control", "Caps", "CAPS",
-            "Offline · English", "Private field", "Synthetic Rhythm QA only",
+            "Emoji", "Saved items", "One-handed", "Number row", "Switch keyboard", "Private box. Nothing is suggested or kept.", "Synthetic Rhythm QA only",
             "Start Rhythm QA", "Rhythm QA not started", "Rhythm QA move cursor",
             "Rhythm QA cursor observed", "Rhythm QA denied", "Rhythm QA awaiting acknowledgement",
             "Rhythm QA preview ready", "Rhythm QA replacement acknowledged",
@@ -182,6 +183,69 @@ class KeyboardRuntimeTest {
             targetLongClickable.takeIf { label == "Shift" && holdMillis >= ViewConfiguration.getLongPressTimeout().toLong() })
         // Do not re-open the editor or retry a touch: that would hide a navigation regression.
         await("fixture focused after key: $label") { onMain { editor.hasWindowFocus() } }
+    }
+    private fun openPage(name: String) {
+        // Reuse the activity on top, as the launcher does; only the page changes.
+        shell("am start -W -f 0x24000000 -n $product/.MainActivity --es page $name")
+        await("settings page in front: $name") { appFocused() && appWindow() != null }
+    }
+    private fun hideKeyboard() {
+        shell("input keyevent KEYCODE_BACK")
+        await("IME dismissed") { find(product, "Space") == null && find(product, PRIVATE_BOX) == null }
+    }
+
+    /** One finger over the middle of each letter, at an ordinary speed. */
+    private fun swipe(word: String) {
+        val points = word.map { letter ->
+            var bounds: Rect? = null
+            await("letter in place: $letter") {
+                bounds = find(product, letter.toString())?.let { node -> Rect().also { node.getBoundsInScreen(it) } }?.takeIf { !it.isEmpty }
+                bounds != null
+            }
+            requireNotNull(bounds)
+        }
+        val began = SystemClock.uptimeMillis()
+        fun send(action: Int, x: Float, y: Float) {
+            val event = MotionEvent.obtain(began, SystemClock.uptimeMillis(), action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            try { assertTrue("Swipe rejected: $word", automation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+        lastTouch = "swipe of ${word.length} letters"
+        send(MotionEvent.ACTION_DOWN, points[0].exactCenterX(), points[0].exactCenterY())
+        points.zipWithNext().forEach { (from, to) ->
+            for (step in 1..8) {
+                SystemClock.sleep(12)
+                send(MotionEvent.ACTION_MOVE, from.exactCenterX() + (to.exactCenterX() - from.exactCenterX()) * step / 8,
+                    from.exactCenterY() + (to.exactCenterY() - from.exactCenterY()) * step / 8)
+            }
+        }
+        send(MotionEvent.ACTION_UP, points.last().exactCenterX(), points.last().exactCenterY())
+        SystemClock.sleep(250)
+    }
+
+    private fun swipeScenario(editor: QaEditorActivity) {
+        val name = "QA plain editor"
+        onMain { editor.fields.getValue(name).setText("") }
+        textEquals(editor, name, "")
+        SystemClock.sleep(300)
+        swipe("hello")
+        textEquals(editor, name, "hello")
+        swipe("keyboard")
+        textEquals(editor, name, "hello keyboard")
+        // One delete takes back the whole swiped word.
+        key("Delete")
+        textEquals(editor, name, "hello")
+        key("Space")
+        key("t"); key("e"); key("h"); key("Space")
+        textEquals(editor, name, "hello the ")
+        // Delete brings back exactly what was typed.
+        key("Delete")
+        textEquals(editor, name, "hello teh ")
+        onMain { editor.fields.getValue(name).setText("") }
+        key("Emoji")
+        visible("Search emoji")
+        key("Letters")
+        visible("q")
+        println("QA checkpoint: swiped words, undo, fix and emoji panel")
     }
     private fun visible(label: String) = await("keyboard label: $label") { find(product, label) != null }
     private fun <T> onMain(block: () -> T): T {
@@ -633,7 +697,7 @@ class KeyboardRuntimeTest {
     }
     private fun leaveHome(checkpoint: String, whileAway: () -> Unit = {}) = interrupt(checkpoint,
         { shell("input keyevent KEYCODE_HOME") },
-        { whileAway(); shell("am start -W -n $product/.MainActivity") })
+        { whileAway(); shell("am start -W -f 0x20000000 -n $product/.MainActivity") })
 
     private fun assertPackReviewGone(checkpoint: String) {
         appLocate("Choose dictionary pack file")
@@ -767,11 +831,14 @@ class KeyboardRuntimeTest {
                 }
                 manager.setPrimaryClip(clip)
             }
-            shell("am start -W -n $product/.MainActivity")
-            await("clipboard activity foreground") { appFocused() }
+            openPage("saved")
             appButton("Open saved clipboard")
         }
         fun leave() {
+            // From the first settings page, one Back leaves the app. Never press it again on a guess:
+            // a late press would close the synthetic editor behind it.
+            openPage("home")
+            await("first settings page shown") { appNode("Search settings") != null }
             shell("input keyevent KEYCODE_BACK")
             await("fixture resumed") { onMain { editor.hasWindowFocus() } }
         }
@@ -838,7 +905,7 @@ class KeyboardRuntimeTest {
         assertItem("Item 3 · Purple", "GC synthetic clipboard gamma")
         appButton("Clear all saved items")
         appButton("Delete all")
-        appButton("Open personal dictionary")
+        openPage("my_words")
         val saved = appLocate("teh")
         var parent: AccessibilityNodeInfo? = saved
         var remove: AccessibilityNodeInfo? = null
@@ -852,8 +919,11 @@ class KeyboardRuntimeTest {
         tap(Rect().also { removeWord.getBoundsInScreen(it) }, "Remove synthetic personal word")
         await("dictionary removal reflected") { appNode("teh") == null }
         println("QA checkpoint: acknowledged personal word persisted and explicitly removed")
+        openPage("lookup")
         onlineDictionaryScenario()
+        openPage("packs")
         documentPickerScenario()
+        openPage("lookup")
         // Chooser first: a sole browser can become the default, which hides the chooser.
         chooserScenario()
         browserHandoffScenario()
@@ -862,10 +932,11 @@ class KeyboardRuntimeTest {
         println("QA checkpoint: clipboard encrypted collection, reorder, color and sensitive rejection")
         // Last, because pressing Home changes what lies behind the product: from here
         // on, Back no longer returns to the synthetic editor.
-        shell("am start -W -n $product/.MainActivity")
-        await("product foreground for interrupted reviews") { appFocused() }
+        openPage("packs")
         interruptedPackScenario()
+        openPage("lookup")
         interruptedLookupScenario()
+        openPage("typing")
         practiceFieldScenario()
     }
 
@@ -900,7 +971,7 @@ class KeyboardRuntimeTest {
             await("fixture window focused after IME switch") { onMain { editor.hasWindowFocus() } }
 
             field(editor, "QA plain editor")
-            visible("Offline · English")
+            visible("Emoji")
             key("h")
             textEquals(editor, "QA plain editor", "h")
             key("i")
@@ -914,21 +985,7 @@ class KeyboardRuntimeTest {
             visible("Shift")
             key("Delete")
             textEquals(editor, "QA plain editor", "hi ")
-            // Independent tap path first: an explicit, accessible switch must work even
-            // when the long-press path is difficult to perform.
-            key("Caps lock control")
-            visible("Caps lock on")
-            key("A")
-            textEquals(editor, "QA plain editor", "hi A")
-            key("B")
-            textEquals(editor, "QA plain editor", "hi AB")
-            key("Caps lock control")
-            visible("Shift")
-            key("Delete")
-            textEquals(editor, "QA plain editor", "hi A")
-            key("Delete")
-            textEquals(editor, "QA plain editor", "hi ")
-            // Keep the original gesture acceptance gate. No retry or substitution.
+            // The original gesture acceptance gate. No retry or substitution.
             key("Shift", maxOf(1000L, ViewConfiguration.getLongPressTimeout().toLong() + 300L))
             visible("Caps lock on")
             key("A")
@@ -961,26 +1018,32 @@ class KeyboardRuntimeTest {
             textEquals(editor, "QA plain editor", " 1")
             key("Next")
             statusEquals(editor, "QA status: Next delivered")
+            swipeScenario(editor)
 
             field(editor, "QA password editor")
-            visible("Private field")
+            visible(PRIVATE_BOX)
             key("x")
             statusEquals(editor, "QA password length: 1")
             key("Delete")
             statusEquals(editor, "QA password length: 0")
+            // The same movement that writes a word above may only press its first key here.
+            swipe("hello")
+            statusEquals(editor, "QA password length: 1")
+            assertNull("Private box must not offer emoji or saved items", find(product, "Saved items"))
+            key("Delete")
+            statusEquals(editor, "QA password length: 0")
 
             field(editor, "QA numeric editor")
-            visible("Offline · English")
+            visible("Settings")
             key("7"); key("3")
             textEquals(editor, "QA numeric editor", "73")
             assertNull("Numeric editor must not expose alphabet keys", find(product, "q"))
 
             field(editor, "QA no-learning editor")
-            visible("Private field")
+            visible(PRIVATE_BOX)
             key("z")
             textEquals(editor, "QA no-learning editor", "z")
-            key("Hide")
-            await("IME dismissed") { find(product, "Hide") == null }
+            hideKeyboard()
 
             // Explicit debug-only experiment in the marked synthetic editor.
             field(editor, "QA rhythm editor")
@@ -1057,11 +1120,10 @@ class KeyboardRuntimeTest {
             }
             assertNull("Consumed preview must disappear", find(product, "Use the"))
             field(editor, "QA password editor")
-            visible("Private field")
+            visible(PRIVATE_BOX)
             assertNull("Synthetic panel must not appear in a private field", find(product, "Synthetic Rhythm QA only"))
             assertNull("Private field must not expose Add word", find(product, "QA Add word"))
-            key("Hide")
-            await("IME dismissed after experiment") { find(product, "Hide") == null }
+            hideKeyboard()
             clipboardScenario(editor)
 
         } finally {

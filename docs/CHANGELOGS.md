@@ -1,7 +1,12 @@
 # Changelogs
 
 ## 2026-12-27 — swipe typing, first part (not a release)
-- Added our own offline word finder for swipe typing, with a 50,000-word US English list from the Android Open Source Project (Apache 2.0). It is unit tested and **not connected to the keyboard yet**; see `docs/SWIPE_TYPING.md`.
+- Added our own offline word finder for swipe typing, with a 50,000-word US English list from the Android Open Source Project (Apache 2.0). It is unit tested and connected in the change below; see `docs/SWIPE_TYPING.md`.
+- Swipe typing, suggestions and fixes with undo now work in ordinary text boxes. Password, PIN, no-learning, number and phone boxes get none of it.
+- Built the approved keyboard, emoji, saved items, one-handed mode, number row, colors, setup and settings.
+- To suggest, fix and undo, the keyboard now looks at a few characters beside the cursor in ordinary text boxes. It keeps and logs none of it.
+- Removed the separate Caps key (hold Shift instead) and the practice preview of the old word engine.
+- Only settings pages that show saved text block screenshots now. Before, the whole app did.
 
 ## 2026-12-23 — development candidate (not a release)
 - Security: require fixed versions of build tools with published advisories. No shipped library had a known advisory. Kotlin moved from 2.3.10 to 2.4.21, with D8/R8 9.1.57, to clear the last one; see `docs/VALIDATION.md`.

@@ -7,6 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import com.goreecloud.keyboard.MainButton
+import com.goreecloud.keyboard.PanelText
+import com.goreecloud.keyboard.SoftButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
@@ -134,16 +137,14 @@ internal class DictionaryPackStudio(
                 }
             }
         }
-        Text("Downloadable dictionary packs", style = MaterialTheme.typography.titleMedium)
-        Text("Download an approved .gcdict file separately, then select it here. Only exact reviewed first-party editions are accepted. No automatic downloads.")
-        Text("Approved pack catalog", style = MaterialTheme.typography.titleSmall)
-        Text("Original English starter vocabulary. Open a pinned public source page to download the exact file in your browser, then return here to verify and install. The browser may use its own network and history. No typed words or clipboard content are included in the link.")
+        PanelText("Word packs are lists that GoreeCloud has checked. Download the file in your browser, then choose it here. Any other file is refused.")
+                PanelText("The download page opens in your browser. The link holds nothing that you typed or copied.")
         PackEdition.entries.forEach { edition ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(edition.label)
-                    Text("${PackCatalog.wordCount(edition)} terms · ${edition.license} · v${edition.version}")
-                    if (opened && installed.any { it.edition == edition }) Text("Installed")
+                    PanelText("${PackCatalog.wordCount(edition)} terms · ${edition.license} · v${edition.version}")
+                    if (opened && installed.any { it.edition == edition }) PanelText("Installed")
                 }
                 TextButton(enabled = request == null && !picking && !resetRequested &&
                     selected == null && candidate == null, onClick = {
@@ -152,31 +153,31 @@ internal class DictionaryPackStudio(
             }
         }
         catalogOffer?.let { offer ->
-            Text("Open ${PackCatalog.fileName(offer.edition)} on ${PackCatalog.HOST}?")
-            Text("Pinned revision: ${PackCatalog.SOURCE_REVISION.take(12)}. Installation still requires local verification.")
-            Button(onClick = { openSource(offer) }) { Text("Open confirmed pack source") }
+            PanelText("Open ${PackCatalog.fileName(offer.edition)} on ${PackCatalog.HOST}?")
+            PanelText("Pinned revision: ${PackCatalog.SOURCE_REVISION.take(12)}. Installation still requires local verification.")
+            MainButton("Open confirmed pack source") { openSource(offer) }
             TextButton(onClick = { clearCatalog() }) { Text("Cancel pack source") }
         }
-        if (!opened) OutlinedButton(onClick = { open() }) { Text("Open installed dictionary packs") }
+        if (!opened) SoftButton("Open installed dictionary packs") { open() }
         else {
-            Text("Installed packs active for this practice visit")
+            PanelText("Installed packs")
             installed.forEach { pack ->
-                Text("${pack.edition.label} · ${pack.words.size} words · MIT · v${pack.edition.version}")
+                PanelText("${pack.edition.label} · ${pack.words.size} words · MIT · v${pack.edition.version}")
                 TextButton(enabled = request == null && !picking && !resetRequested, onClick = { remove(pack.edition) }) {
                     Text("Remove ${pack.edition.label} pack")
                 }
             }
-            if (installed.isEmpty()) Text("No installed packs")
+            if (installed.isEmpty()) PanelText("No installed packs")
             TextButton(onClick = { close() }) { Text("Close dictionary packs") }
         }
-        OutlinedButton(enabled = request == null && !picking && !resetRequested, onClick = {
+        SoftButton("Choose dictionary pack file", enabled = request == null && !picking && !resetRequested) {
             if (foreground()) {
                 selected = null; clearCandidate(); status = ""
                 picking = true
                 try { picker.launch("*/*") }
                 catch (_: Exception) { picking = false; status = "File picker unavailable" }
             }
-        }) { Text("Choose dictionary pack file") }
+        }
         if (selected != null) {
             OutlinedButton(enabled = request == null && !picking && !resetRequested, onClick = {
                 if (foreground()) {
@@ -195,7 +196,7 @@ internal class DictionaryPackStudio(
             }) { Text("Verify selected pack") }
         }
         if (request != null) {
-            Text("Checking approved edition")
+            PanelText("Checking approved edition")
             TextButton(onClick = {
                 request?.abandon(); request = null; selected = null; clearCandidate()
                 status = "Review cancelled. Nothing installed."
@@ -203,16 +204,16 @@ internal class DictionaryPackStudio(
         }
         candidate?.let { offer ->
             val pack = offer.pack
-            Text("${pack.edition.label} · English · ${pack.words.size} words · MIT · version ${pack.edition.version}")
-            Text("Publisher: GoreeCloud · exact reviewed SHA-256 matched")
-            Button(enabled = !resetRequested, onClick = { install(offer) }) { Text("Install verified dictionary pack") }
+            PanelText("${pack.edition.label} · English · ${pack.words.size} words · MIT · version ${pack.edition.version}")
+            PanelText("Publisher: GoreeCloud · exact reviewed SHA-256 matched")
+            MainButton("Install verified dictionary pack", enabled = !resetRequested) { install(offer) }
             TextButton(onClick = { clearCandidate(); status = "" }) { Text("Cancel pack installation") }
         }
         TextButton(enabled = request == null && !picking, onClick = { clearCandidate(); selected = null; resetRequested = true }) {
             Text("Reset installed dictionary packs")
         }
         if (resetRequested) {
-            Text("Remove all installed packs and their local encryption key? Personal words and clipboard items are not affected.")
+            PanelText("Remove all installed packs and their local encryption key? Personal words and clipboard items are not affected.")
             Row {
                 TextButton(onClick = {
                     resetRequested = false
@@ -227,6 +228,6 @@ internal class DictionaryPackStudio(
                 TextButton(onClick = { resetRequested = false }) { Text("Cancel reset") }
             }
         }
-        if (status.isNotEmpty()) Text(status)
+        if (status.isNotEmpty()) PanelText(status, strong = true)
     }
 }

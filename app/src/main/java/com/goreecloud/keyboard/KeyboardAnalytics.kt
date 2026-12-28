@@ -2,13 +2,9 @@ package com.goreecloud.keyboard
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Activity and IME share one process and one private, backup-excluded store. */
@@ -52,35 +48,12 @@ internal object KeyboardAnalytics {
     }
 }
 
-@Composable internal fun AnalyticsPanel(
-    snapshot: UsageSnapshot,
-    onEnabled: (Boolean) -> Unit,
-    onClear: () -> Unit,
-    onRefresh: () -> Unit,
-) {
-    Text("Analytics", style = MaterialTheme.typography.titleLarge)
-    Text("Optional, on-device feature counts. Off by default. No text, app names, advertising, tracking or network transfer. Turning off analytics clears all counts.")
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Enable local analytics", Modifier.weight(1f))
-        Switch(checked = snapshot.enabled, onCheckedChange = onEnabled,
-            enabled = !snapshot.storageError,
-            modifier = Modifier.semantics { contentDescription = "Enable local analytics" })
-    }
-    if (snapshot.storageError) {
-        Text("Analytics blocked. Consent or stored counts could not be verified. Clear analytics data to retry; deletion is not confirmed until storage succeeds.",
-            color = MaterialTheme.colorScheme.error)
-    } else if (snapshot.enabled) {
-        Text("Since enabling or clearing counts", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Layout switches: ${snapshot.layoutSwitches}")
-        Text("Explicit Caps Lock toggles: ${snapshot.capsLockChanges}")
-        TextButton(onClick = onRefresh) { Text("Refresh counts") }
-    } else {
-        Text("Analytics off. No feature usage is recorded.")
-    }
-    OutlinedButton(onClick = onClear, enabled = snapshot.enabled || snapshot.storageError) {
-        Text("Clear analytics data")
-    }
-    Text("Autocorrect, AI and swipe counters are not available in this build.",
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
+@Composable internal fun AnalyticsPanel(snapshot: UsageSnapshot, onEnabled: (Boolean) -> Unit, onClear: () -> Unit) {
+    PageHeading("Counts on this phone")
+    if (snapshot.storageError) PageText("The counts cannot be read, so nothing is counted. Delete them to start again.")
+    else SwitchRow(null, "Count how often I change layouts", "Only totals, never text, apps or times. Nothing leaves this phone.", snapshot.enabled, onEnabled)
+    if (snapshot.enabled && !snapshot.storageError)
+        PageText("Letters and symbols switched: ${snapshot.layoutSwitches}. Capitals locked: ${snapshot.capsLockChanges}.")
+    if (snapshot.enabled || snapshot.storageError) SoftButton("Delete counts", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), onClick = onClear)
+    if (snapshot.enabled) PageText("Turning this off also deletes the counts.")
 }

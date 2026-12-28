@@ -87,4 +87,16 @@ jobs:
           cores: 2
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
-          script: bash scripts/run-emulator-qa.sh qa-apks/app-debug.apk qa-apks/qa-fixture-debug.apk qa-apks/qa-fixture-debug-androidTest.apk qa-apks/app-debug-androidTest.apk
+          script: |
+            bash scripts/run-emulator-qa.sh qa-apks/app-debug.apk qa-apks/qa-fixture-debug.apk qa-apks/qa-fixture-debug-androidTest.apk qa-apks/app-debug-androidTest.apk || touch qa-failed
+            bash scripts/capture-screens.sh screens || echo "Pictures are incomplete; see the messages above."
+            test ! -e qa-failed
+      # Made-up text only. A person compares these with the approved drawings; they do not decide the result.
+      - name: Upload pictures of the real screens
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: keyboard-screens
+          path: screens/
+          if-no-files-found: ignore
+          retention-days: 7
