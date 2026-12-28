@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -37,6 +38,8 @@ import com.goreecloud.keyboard.settings.KeyboardSettings
 import com.goreecloud.keyboard.settings.LetterSize
 import com.goreecloud.keyboard.settings.Look
 import com.goreecloud.keyboard.surface.Glyph
+import com.goreecloud.keyboard.surface.drawTrail
+import com.goreecloud.keyboard.swipe.SwipePoint
 import kotlin.math.roundToInt
 
 /** Every settings page and the page that Back returns to. [personal] pages show saved text and stay out of screenshots. */
@@ -202,16 +205,28 @@ internal object Links {
 }
 
 /** A small picture of the keyboard for settings and setup. It is not a control. */
-@Composable internal fun MiniKeyboard(modifier: Modifier, marked: Set<Char>, heightPercent: Int = 100, scale: Float = 1f) {
+@Composable internal fun MiniKeyboard(modifier: Modifier, marked: Set<Char>, heightPercent: Int = 100, scale: Float = 1f, swiped: String = "") {
     val colors = LocalKeyboardColors.current
+    val rows = listOf("qwertyuiop" to 0f, "asdfghjkl" to .5f, "zxcvbnm" to 1.5f)
+    val keyHeight = 32.dp * (heightPercent / 100f)
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.board).padding(horizontal = 7.dp, vertical = 12.dp)
+        .drawWithContent {
+            drawContent()
+            val unit = size.width / 10f
+            val corners = swiped.map { c ->
+                val row = rows.indexOfFirst { c in it.first }
+                SwipePoint((rows[row].second + rows[row].first.indexOf(c) + .5f) * unit, row * (keyHeight + 5.dp).toPx() + keyHeight.toPx() / 2)
+            }
+            val line = corners.zipWithNext().flatMap { (a, b) -> (0..14).map { SwipePoint(a.x + (b.x - a.x) * it / 14, a.y + (b.y - a.y) * it / 14) } }
+            drawTrail(line, 0f, 0f, colors.accent, 1f, 7.dp.toPx())
+        }
         .clearAndSetSemantics { contentDescription = "Picture of the keyboard" }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        listOf("qwertyuiop" to 0f, "asdfghjkl" to .5f, "zxcvbnm" to 1.5f).forEach { (row, indent) ->
+        rows.forEach { (row, indent) ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (indent > 0) Spacer(Modifier.weight(indent))
                 row.forEach { c ->
                     val on = c in marked
-                    Box(Modifier.weight(1f).height(32.dp * (heightPercent / 100f)).clip(RoundedCornerShape(if (on) 13.dp else 8.dp)).background(if (on) colors.tint else colors.key),
+                    Box(Modifier.weight(1f).height(keyHeight).clip(RoundedCornerShape(if (on) 13.dp else 8.dp)).background(if (on) colors.tint else colors.key),
                         contentAlignment = Alignment.Center) { FixedText(c.toString(), 14.dp * scale, if (on) colors.onTint else colors.onKey) }
                 }
                 if (indent > 0) Spacer(Modifier.weight(indent))

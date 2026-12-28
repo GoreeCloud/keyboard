@@ -176,7 +176,7 @@ import androidx.compose.ui.unit.sp
                 textStyle = style, singleLine = true, cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None))
         }
-        if (!typing) MiniKeyboard(Modifier.padding(bottom = 14.dp).clickable { runCatching { focus.requestFocus() } }, setOf('t', 'h', 'e', 'n'))
+        if (!typing) MiniKeyboard(Modifier.padding(bottom = 14.dp).clickable { runCatching { focus.requestFocus() } }, setOf('t', 'h', 'e', 'n'), swiped = "then")
         MainButton(if (text.isBlank()) "Skip" else "Done", Modifier.fillMaxWidth().padding(bottom = 12.dp), onClick = finish)
     }
 }
