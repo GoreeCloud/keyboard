@@ -835,8 +835,11 @@ class KeyboardRuntimeTest {
             appButton("Open saved clipboard")
         }
         fun leave() {
-            // Back goes to the first settings page, then out of the app.
-            repeat(3) { if (!onMain { editor.hasWindowFocus() }) { shell("input keyevent KEYCODE_BACK"); SystemClock.sleep(600) } }
+            // From the first settings page, one Back leaves the app. Never press it again on a guess:
+            // a late press would close the synthetic editor behind it.
+            openPage("home")
+            await("first settings page shown") { appNode("Search settings") != null }
+            shell("input keyevent KEYCODE_BACK")
             await("fixture resumed") { onMain { editor.hasWindowFocus() } }
         }
         fun save() {
