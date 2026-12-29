@@ -1,5 +1,10 @@
 # Changelogs
 
+## 2026-12-29 — native Shift gesture and competitor audit (development only)
+- Add a second Caps Lock entry gesture: two consecutive physical Shift releases within 300 ms. One-shot Shift and held Shift remain. Non-Shift input, cancellation, layout/panel or editor changes disarm the pair. No persistent timing or new permission.
+- 238 unit tests passed, including three new cases. Android fixture compilation and debug lint passed (0 errors, 16 warnings); physical-touch execution pending.
+- Document public Gboard and Samsung behavior and native gaps in `docs/COMPETITIVE-OBJECTIVES.md`. No parity or release claim.
+
 ## 2026-12-27 — swipe typing, first part (not a release)
 - Added our own offline word finder for swipe typing, with a 50,000-word US English list from the Android Open Source Project (Apache 2.0). It is unit tested and connected in the change below; see `docs/SWIPE_TYPING.md`.
 - Swipe typing, suggestions and fixes with undo now work in ordinary text boxes. Password, PIN, no-learning, number and phone boxes get none of it.

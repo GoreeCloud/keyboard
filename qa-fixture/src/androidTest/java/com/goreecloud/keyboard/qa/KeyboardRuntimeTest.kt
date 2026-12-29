@@ -131,7 +131,7 @@ class KeyboardRuntimeTest {
         }
         fail("Synthetic QA timeout: $label; last touch: $lastTouch; windows: ${diagnostics()}")
     }
-    private fun tap(bounds: Rect, label: String, holdMillis: Long = 35, longClickable: Boolean? = null) {
+    private fun tap(bounds: Rect, label: String, holdMillis: Long = 35, longClickable: Boolean? = null, pauseMillis: Long = 180) {
         assertFalse("Empty target bounds: $label", bounds.isEmpty)
         val now = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
@@ -149,9 +149,9 @@ class KeyboardRuntimeTest {
                 assertTrue("Touch up rejected: $label", automation.injectInputEvent(up, true))
             } finally { up.recycle() }
         } finally { down.recycle() }
-        SystemClock.sleep(180)
+        SystemClock.sleep(pauseMillis)
     }
-    private fun key(label: String, holdMillis: Long = 35) {
+    private fun key(label: String, holdMillis: Long = 35, twice: Boolean = false) {
         val editor = requireNotNull(activeFixture)
         await("fixture focused before key: $label") { onMain { editor.hasWindowFocus() } }
         // Resolve the target and its actual IME window from the same snapshot.
@@ -180,7 +180,9 @@ class KeyboardRuntimeTest {
         }
         assertTrue("Fixture lost focus before touch $label; ${diagnostics()}", onMain { editor.hasWindowFocus() })
         tap(requireNotNull(target), label, holdMillis,
-            targetLongClickable.takeIf { label == "Shift" && holdMillis >= ViewConfiguration.getLongPressTimeout().toLong() })
+            targetLongClickable.takeIf { label == "Shift" && holdMillis >= ViewConfiguration.getLongPressTimeout().toLong() },
+            pauseMillis = if (twice) 45L else 180L)
+        if (twice) tap(requireNotNull(target), label, holdMillis)
         // Do not re-open the editor or retry a touch: that would hide a navigation regression.
         await("fixture focused after key: $label") { onMain { editor.hasWindowFocus() } }
     }
@@ -997,6 +999,17 @@ class KeyboardRuntimeTest {
             visible("Shift")
             key("Delete")
             textEquals(editor, "QA plain editor", "hi A")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi ")
+            // The benchmark interaction is an actual rapid pair of physical touches, not an accessibility click.
+            key("Shift", twice = true)
+            visible("Caps lock on")
+            key("A")
+            key("B")
+            textEquals(editor, "QA plain editor", "hi AB")
+            key("Caps lock on")
+            visible("Shift")
+            key("Delete")
             key("Delete")
             textEquals(editor, "QA plain editor", "hi ")
             key("Numbers and symbols")

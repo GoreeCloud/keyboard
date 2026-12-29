@@ -180,6 +180,7 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
         }
         SideEffect {
             tracker.grid = grid
+            tracker.doubleTapShiftAllowed = session.active && layout == Layout.TEXT && !symbols && screen.panel == Panel.NONE
             tracker.swipeAllowed = screen.canSwipe && screen.panel != Panel.EMOJI_SEARCH
             tracker.gesturesAllowed = !session.policy.privateField && layout == Layout.TEXT && screen.panel != Panel.EMOJI_SEARCH && choices.slideSpace
             with(density) {
@@ -187,7 +188,7 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
             }
         }
         // A finger that was down when the text box changed belongs to the old one.
-        LaunchedEffect(session.generation) { tracker.cancel(); touched++ }
+        LaunchedEffect(session.generation, screen.panel, symbols) { tracker.cancel(); touched++ }
         val keysHeight = with(density) { grid.height.toDp() }
         val stripPx = with(density) { StripHeight.toPx() }
         val leftPx = with(density) { left.toPx() }
@@ -227,7 +228,7 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
                                             change.changedToUpIgnoreConsumed() -> {
                                                 finger = null
                                                 hold?.cancel()
-                                                if (change.isConsumed) tracker.cancel() else tracker.up()
+                                                if (change.isConsumed) tracker.cancel() else tracker.up(change.uptimeMillis)
                                             }
                                             change.positionChanged() -> {
                                                 change.historical.forEach { tracker.move(it.position.x, it.position.y) }
