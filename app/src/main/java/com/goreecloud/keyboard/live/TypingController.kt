@@ -152,7 +152,18 @@ internal class TypingController(private val editor: () -> EditorPort?) {
             if (part.isEmpty() || !port.replaceBefore(part.length, "")) break
             removed += part
         }
-        while (removed.size > count) if (!port.commit(removed.removeAt(removed.lastIndex))) break
+        while (removed.size > count) {
+            // Keep a refused fragment only when the editor still reports the same
+            // bounded surroundings. An ambiguous partial write must not be replayed.
+            val before = port.before(WORD_REACH)
+            val after = port.after(WORD_REACH)
+            if (!port.commit(removed.last())) {
+                if (before == null || after == null || port.hasSelection() ||
+                    before != port.before(WORD_REACH) || after != port.after(WORD_REACH)) removed.clear()
+                break
+            }
+            removed.removeAt(removed.lastIndex)
+        }
         swiped = null
         fixed = null
         lastSpace = null
@@ -194,9 +205,12 @@ internal class TypingController(private val editor: () -> EditorPort?) {
     }
 
     /** Takes a word from the row above the keys. */
-    fun choose(index: Int): Boolean {
+    fun choose(index: Int, expected: Strip = strip): Boolean {
+        if (!rules.suggest || expected != strip) return false
         val port = editor() ?: return false
-        val chip = strip.chips.getOrNull(index) ?: return false
+        val chip = expected.chips.getOrNull(index) ?: return false
+        // A delayed tap must not act on a different word or on a selection.
+        if (port.hasSelection() || chips() != expected.chips) { edited(); return false }
         val word = swiped
         if (word != null) {
             if (chip.kind == ChipKind.MAIN) return true
@@ -209,9 +223,20 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         }
         if (fixed != null) return if (chip.kind == ChipKind.KEEP_TYPED) undo() else true
         val typed = wordAtEnd(nearby() ?: return false)
-        if (typed.isEmpty() || !port.replaceBefore(typed.length, chip.text + " ")) return false
+        if (typed.isEmpty() || insideWord(port) || !port.replaceBefore(typed.length, chip.text + " ")) return false
         edited()
         return true
+    }
+
+    /** Headless next-word preview. Not rendered or committed by the current keyboard surface. */
+    fun nextWordPreview(): List<String> {
+        if (!rules.readsNearby || !rules.suggest || !rules.prose) return emptyList()
+        val port = editor() ?: return emptyList()
+        if (port.hasSelection() || swiped != null || fixed != null) return emptyList()
+        val before = port.before(NextWordEngine.CONTEXT_LIMIT) ?: return emptyList()
+        val after = port.after(1) ?: return emptyList()
+        if (after.isNotEmpty()) return emptyList()
+        return NextWordEngine.predict(before)
     }
 
     /** Works out the row above the keys from the text at the cursor. */

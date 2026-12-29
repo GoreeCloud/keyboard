@@ -16,11 +16,14 @@ class TypingControllerTest {
         var selection = false
         var reads = 0
         var broken = false
+        var refuseCommit = false
+        var partialCommit = false
         override fun before(count: Int): String? { reads++; return if (broken) null else text.substring(maxOf(0, cursor - count), cursor) }
         override fun after(count: Int): String? { reads++; return if (broken) null else text.substring(cursor, minOf(text.length, cursor + count)) }
         override fun hasSelection() = selection
         override fun commit(text: String): Boolean {
-            this.text = this.text.substring(0, cursor) + text + this.text.substring(cursor); cursor += text.length; return true
+            if (refuseCommit) return false
+            this.text = this.text.substring(0, cursor) + text + this.text.substring(cursor); cursor += text.length; return !partialCommit
         }
         override fun replaceBefore(count: Int, text: String): Boolean {
             if (count > cursor) return false
@@ -197,6 +200,80 @@ class TypingControllerTest {
         assertEquals("teh hello", editor.text)
         assertFalse(typing.undo())
         assertFalse(typing.deleteOne())
+    }
+
+    @Test fun staleSuggestionCannotReplaceNewlyTypedText() {
+        val editor = FakeEditor("tom")
+        val typing = controller(editor)
+        typing.refresh()
+        val shown = typing.strip
+        val index = shown.chips.indexOfFirst { it?.text == "tomorrow" }
+        assertTrue(index >= 0)
+        typing.character("a")
+        assertFalse(typing.choose(index, shown))
+        assertEquals("toma", editor.text)
+    }
+
+    @Test fun unreportedEditorMutationAndSelectionBlockSuggestion() {
+        val editor = FakeEditor("tom")
+        val typing = controller(editor)
+        typing.refresh()
+        val shown = typing.strip
+        val index = shown.chips.indexOfFirst { it?.text == "tomorrow" }
+        editor.text = "tomorrow"; editor.cursor = 3
+        assertFalse(typing.choose(index, shown))
+        assertEquals("tomorrow", editor.text)
+        editor.text = "tom"; editor.cursor = 3; typing.refresh()
+        editor.selection = true
+        assertFalse(typing.choose(index))
+        assertEquals("tom", editor.text)
+    }
+
+    @Test fun rejectedWordRestoreDoesNotLoseThePendingFragment() {
+        val editor = FakeEditor("one two")
+        val typing = controller(editor)
+        typing.deleteWords(1)
+        editor.refuseCommit = true
+        typing.deleteWords(0)
+        assertEquals("one ", editor.text)
+        editor.refuseCommit = false
+        typing.deleteWords(0)
+        assertEquals("one two", editor.text)
+    }
+
+    @Test fun ambiguousWordRestoreIsNotReplayed() {
+        val editor = FakeEditor("one two")
+        val typing = controller(editor)
+        typing.deleteWords(1)
+        editor.partialCommit = true
+        typing.deleteWords(0)
+        assertEquals("one two", editor.text)
+        editor.partialCommit = false
+        typing.deleteWords(0)
+        assertEquals("one two", editor.text)
+    }
+
+    @Test fun nextWordPreviewIsGatedAndDoesNotEdit() {
+        val editor = FakeEditor("see you ")
+        val typing = controller(editor)
+        assertEquals(listOf("soon", "tomorrow", "later"), typing.nextWordPreview())
+        assertEquals("see you ", editor.text)
+        assertTrue(typing.strip.chips.isEmpty())
+        editor.selection = true
+        assertTrue(typing.nextWordPreview().isEmpty())
+        editor.selection = false
+        editor.text = "see you now"; editor.cursor = 8
+        assertTrue(typing.nextWordPreview().isEmpty())
+        editor.broken = true
+        assertTrue(typing.nextWordPreview().isEmpty())
+        editor.broken = false
+        editor.reads = 0
+        typing.start(TypingRules())
+        assertTrue(typing.nextWordPreview().isEmpty())
+        assertEquals(0, editor.reads)
+        typing.start(TypingRules(readsNearby = true, prose = true))
+        assertTrue(typing.nextWordPreview().isEmpty())
+        assertEquals(0, editor.reads)
     }
 
     @Test fun nothingHappensWithoutAnEditor() {

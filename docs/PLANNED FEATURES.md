@@ -7,3 +7,5 @@ Next: a phone test of swipe typing with a real hand, comparison of every screen 
 Then: next-word suggestions, more languages and layouts, text editing panel, snippets, calculator, compact, split and floating sizes, photo themes, sounds, voice, handwriting, Open Sync, CLI and other ecosystem connections. AI is planned as a separate add-on, so that Keyboard itself stays without internet access. No date or Stable claim. See [roadmap](ROADMAP.md) and [implemented features](IMPLEMENTED%20FEATURES.md).
 
 The December 29 [competitor behavior matrix](COMPETITIVE-OBJECTIVES.md#2026-12-29--google-pixel-gboard-and-samsung-keyboard-behavior-audit) specifies additional interaction, toolbar, language, media and privacy acceptance criteria; do not claim parity until tested.
+
+Next-word prediction: original headless baseline now exists; approved toolbar/prediction presentation and commit behavior, licensed representative corpus, accuracy and runtime qualification remain pending.

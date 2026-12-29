@@ -34,3 +34,12 @@ for a real hand; that needs a test on a phone.**
 - **What it leaves alone:** words with a capital inside a sentence, codes, links, addresses, your own words, and boxes that ask for no suggestions.
 - **Undo:** delete takes back the last swiped word, or brings back exactly what was typed before a fix.
 - **Your words, topics and word packs** can be swiped and suggested, and are never changed.
+
+
+## December 29 — suggestion and word-delete safety
+
+Suggestion clicks bind the displayed strip and active editor generation. The native service rejects old editor/panel callbacks; the controller rechecks displayed choices, selection and cursor context before replacement. Compose touch targets are recreated when their displayed suggestion identity changes. Failed sliding-delete restoration keeps a pending fragment only when bounded editor surroundings are unchanged; ambiguous writes are not replayed. Android editor operations are not guaranteed atomic; device/editor acceptance remains required.
+
+## Headless next-word baseline
+
+`NextWordEngine` is an original, deterministic 40-context English phrase table. It prefers two-word context over one, offers at most three words, abstains on unsupported or unknown context and uses no training corpus or user learning. The controller's headless preview admits only ordinary prose with suggestions enabled, no active selection, no unresolved correction/swipe, and a confirmed end-of-editor cursor. It reads at most 48 preceding characters and one following character, without persistence or network. This is a unit-tested engineering baseline, not a full language model or a live keyboard feature; rendering, committing predictions, corpus qualification and actual accuracy testing require further work and approved design.

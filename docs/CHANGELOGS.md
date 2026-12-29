@@ -1,5 +1,11 @@
 # Changelogs
 
+## 2026-12-29 — suggestion safety and headless prediction (development only)
+- Bind suggestion actions to the displayed strip and editor generation; reject stale or changed context and selections.
+- Preserve refused word-delete restore fragments only on unchanged bounded editor context; avoid replay after ambiguous writes.
+- Add a 40-context first-party, offline English next-word baseline and a gated headless controller preview. No new prediction UI or live commit.
+- Local 246/246 unit tests, debug Kotlin, Android fixture compilation and lint passed (0 errors, 16 warnings); Android runtime pending.
+
 ## 2026-12-29 — native Shift gesture and competitor audit (development only)
 - Add a second Caps Lock entry gesture: two consecutive physical Shift releases within 300 ms. One-shot Shift and held Shift remain. Non-Shift input, cancellation, layout/panel or editor changes disarm the pair. No persistent timing or new permission.
 - 238 unit tests passed, including three new cases. Android fixture compilation and debug lint passed (0 errors, 16 warnings); physical-touch execution pending.

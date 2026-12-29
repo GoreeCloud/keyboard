@@ -100,7 +100,7 @@ internal interface KeyboardHandler {
     fun moveCursor(steps: Int)
     fun deleteWords(count: Int)
     fun endDeleteWords()
-    fun choose(index: Int)
+    fun choose(index: Int, generation: Long, expected: Strip)
     fun panel(panel: Panel)
     fun emoji(text: String)
     fun paste(clip: PanelClip)
@@ -405,7 +405,7 @@ private fun actionGlyph(label: String): Glyph = when (label) {
                 if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
             }
             screen.panel == Panel.EMOJI_SEARCH -> EmojiSearchRow(screen, handler)
-            screen.panel == Panel.NONE && screen.strip.chips.any { it != null } -> Chips(screen.strip, handler, moving)
+            screen.panel == Panel.NONE && screen.strip.chips.any { it != null } -> Chips(screen.strip, screen.session.generation, handler, moving)
             policy.layout != Layout.TEXT -> {
                 Spacer(Modifier.weight(1f))
                 if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
@@ -437,7 +437,7 @@ private fun actionGlyph(label: String): Glyph = when (label) {
     }
 }
 
-@Composable private fun RowScope.Chips(strip: Strip, handler: KeyboardHandler, moving: Boolean) {
+@Composable private fun RowScope.Chips(strip: Strip, generation: Long, handler: KeyboardHandler, moving: Boolean) {
     val colors = LocalKeyboardColors.current
     val pop = remember { Animatable(1f) }
     var seen by remember { mutableIntStateOf(strip.fresh) }
@@ -447,15 +447,19 @@ private fun actionGlyph(label: String): Glyph = when (label) {
     }
     strip.chips.forEachIndexed { index, chip ->
         if (index > 0) Box(Modifier.width(1.dp).height(20.dp).background(colors.soft.copy(alpha = .35f)))
-        Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp))
-            .then(if (chip == null) Modifier else Modifier.clickable(role = Role.Button) { handler.choose(index) }
-                .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(index); true } })
-            .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-            if (chip != null) Text(if (chip.kind == ChipKind.KEEP_TYPED) "“${chip.text}”" else chip.text,
-                Modifier.graphicsLayer { if (chip.kind == ChipKind.MAIN) { scaleX = pop.value; scaleY = pop.value; alpha = min(1f, pop.value * 1.4f - .4f) } },
-                if (chip.kind == ChipKind.MAIN) colors.accent else colors.onKey, fontSize = 17.sp,
-                fontWeight = if (chip.kind == ChipKind.MAIN) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Changing the shown suggestion invalidates the old touch target, including
+        // a pointer that was already down when the editor or strip changed.
+        key(generation, strip, index) {
+            Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp))
+                .then(if (chip == null) Modifier else Modifier.clickable(role = Role.Button) { handler.choose(index, generation, strip) }
+                    .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(index, generation, strip); true } })
+                .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                if (chip != null) Text(if (chip.kind == ChipKind.KEEP_TYPED) "“${chip.text}”" else chip.text,
+                    Modifier.graphicsLayer { if (chip.kind == ChipKind.MAIN) { scaleX = pop.value; scaleY = pop.value; alpha = min(1f, pop.value * 1.4f - .4f) } },
+                    if (chip.kind == ChipKind.MAIN) colors.accent else colors.onKey, fontSize = 17.sp,
+                    fontWeight = if (chip.kind == ChipKind.MAIN) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
