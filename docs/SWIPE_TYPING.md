@@ -43,3 +43,10 @@ Suggestion clicks bind the displayed strip and active editor generation. The nat
 ## Headless next-word baseline
 
 `NextWordEngine` is an original, deterministic 40-context English phrase table. It prefers two-word context over one, offers at most three words, abstains on unsupported or unknown context and uses no training corpus or user learning. The controller's headless preview admits only ordinary prose with suggestions enabled, no active selection, no unresolved correction/swipe, and a confirmed end-of-editor cursor. It reads at most 48 preceding characters and one following character, without persistence or network. This is a unit-tested engineering baseline, not a full language model or a live keyboard feature; rendering, committing predictions, corpus qualification and actual accuracy testing require further work and approved design.
+
+
+## Live contextual language candidate
+
+The original bounded phrase table is now displayed after whitespace in eligible English prose. Explicit acceptance inserts the suggested word and a space. The existing swipe decoder admits geometric candidates first; a maximum 0.35 context-score bonus only re-ranks those candidates. Grammar suggestions are limited to eight subject/verb patterns in short initial context, are never automatic, and use existing correction undo after explicit acceptance. Private and no-suggestions fields do not receive prediction/grammar; no context is persisted or transmitted. Prediction and grammar have separate settings. This is a heuristic baseline, not measured parity with Gboard or Samsung.
+
+The suggestion strip now exposes a toolbar switch. Toolbar controls reuse existing settings and dictionary pages, and native Android editor actions for select-all/copy/cut/paste. Cursor moves and last-correction undo use the existing typing controller. Explicit platform clipboard actions do not create GoreeCloud saved-item history. Expanded toolbar ordering, a full text-editing panel and generalized undo/redo remain open. Physical device and visual acceptance pending.

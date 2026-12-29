@@ -25,10 +25,12 @@ internal data class TypingRules(
     /** Spaces between swiped words, and a full stop on two spaces. Off for addresses. */
     val prose: Boolean = false,
     val readsNearby: Boolean = false,
+    val predict: Boolean = false,
+    val grammar: Boolean = false,
 )
 
-internal enum class ChipKind { WORD, MAIN, KEEP_TYPED }
-internal data class Chip(val text: String, val kind: ChipKind)
+internal enum class ChipKind { WORD, MAIN, KEEP_TYPED, NEXT, GRAMMAR }
+internal data class Chip(val text: String, val kind: ChipKind, val original: String? = null)
 
 /** The row above the keys. [fresh] rises when a new word arrives, so that the screen can animate it once. */
 internal data class Strip(val chips: List<Chip?> = emptyList(), val fresh: Int = 0)
@@ -192,7 +194,10 @@ internal class TypingController(private val editor: () -> EditorPort?) {
     fun swipe(path: List<SwipePoint>, casing: Casing): Boolean {
         val port = editor() ?: return false
         if (!rules.swipe) return false
-        val found = decoder?.decode(path, SWIPE_CHOICES).orEmpty().map { casing.apply(it.word) }.distinct()
+        val decoded = decoder?.decode(path, SWIPE_CHOICES).orEmpty()
+        val context = if (rules.readsNearby && rules.suggest && rules.predict && rules.prose && !port.hasSelection() &&
+            port.after(1) == "") nearby() else null
+        val found = ContextualSwipe.rank(decoded, context).map { casing.apply(it.word) }.distinct()
         if (found.isEmpty()) return false
         val previous = nearby(1)?.lastOrNull()
         val space = rules.prose && previous != null && !previous.isWhitespace() && previous !in NO_SPACE_AFTER
@@ -211,6 +216,21 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         val chip = expected.chips.getOrNull(index) ?: return false
         // A delayed tap must not act on a different word or on a selection.
         if (port.hasSelection() || chips() != expected.chips) { edited(); return false }
+        if (chip.kind == ChipKind.NEXT) {
+            if (chip.text !in nextWordPreview()) return false
+            val done = port.commit(chip.text + " ")
+            edited()
+            return done
+        }
+        if (chip.kind == ChipKind.GRAMMAR) {
+            val correction = grammarPreview() ?: return false
+            if (correction.original != chip.original || correction.replacement != chip.text) return false
+            val done = port.replaceBefore(correction.original.length, correction.replacement)
+            forget()
+            if (done) fixed = Fixed(correction.original.dropLast(1), correction.replacement.dropLast(1))
+            refresh(newWord = done)
+            return done
+        }
         val word = swiped
         if (word != null) {
             if (chip.kind == ChipKind.MAIN) return true
@@ -228,15 +248,23 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         return true
     }
 
-    /** Headless next-word preview. Not rendered or committed by the current keyboard surface. */
+    /** Bounded next-word preview; no learning, persisted context or network. */
     fun nextWordPreview(): List<String> {
-        if (!rules.readsNearby || !rules.suggest || !rules.prose) return emptyList()
+        if (!rules.readsNearby || !rules.suggest || !rules.prose || !rules.predict) return emptyList()
         val port = editor() ?: return emptyList()
         if (port.hasSelection() || swiped != null || fixed != null) return emptyList()
         val before = port.before(NextWordEngine.CONTEXT_LIMIT) ?: return emptyList()
         val after = port.after(1) ?: return emptyList()
         if (after.isNotEmpty()) return emptyList()
         return NextWordEngine.predict(before)
+    }
+
+    private fun grammarPreview(): GrammarEdit? {
+        if (!rules.grammar || !rules.suggest || !rules.prose || !rules.readsNearby ||
+            swiped != null || fixed != null) return null
+        val port = editor() ?: return null
+        if (port.hasSelection() || port.after(1) != "") return null
+        return GrammarRules.suggest(port.before(NEARBY) ?: return null)
     }
 
     /** Works out the row above the keys from the text at the cursor. */
@@ -249,11 +277,17 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         swiped?.let { return listOf(it.others.getOrNull(0).chip(), Chip(it.word, ChipKind.MAIN), it.others.getOrNull(1).chip()) }
         fixed?.let { return listOf(Chip(it.from, ChipKind.KEEP_TYPED), Chip(it.to, ChipKind.MAIN), null) }
         val port = editor() ?: return emptyList()
-        val helper = words ?: return emptyList()
         if (port.hasSelection()) return emptyList()
         val before = nearby() ?: return emptyList()
         val typed = wordAtEnd(before)
-        if (typed.isEmpty() || insideWord(port)) return emptyList()
+        if (typed.isEmpty()) {
+            val grammar = grammarPreview()
+            val predictions = nextWordPreview().map { Chip(it, ChipKind.NEXT) }
+            return (listOfNotNull(grammar?.let { Chip(it.replacement, ChipKind.GRAMMAR, it.original) })
+                + predictions).take(3)
+        }
+        if (insideWord(port)) return emptyList()
+        val helper = words ?: return emptyList()
         val better = if (rules.fix) helper.fix(typed, sentenceStart(before.dropLast(typed.length))) else null
         val others = helper.suggest(typed, 3).filter { it != better }
         return if (better != null) listOf(typed.chip(), Chip(better, ChipKind.MAIN), others.getOrNull(0).chip())

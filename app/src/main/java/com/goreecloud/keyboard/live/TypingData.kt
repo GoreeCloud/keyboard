@@ -97,5 +97,5 @@ internal fun typingRules(inputType: Int, policy: EditorPolicy, choices: Keyboard
     val declined = inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
     val helps = !address && !declined
     return TypingRules(swipe = choices.swipe, suggest = helps && choices.suggest, fix = helps && choices.fix,
-        prose = !address, readsNearby = true)
+        prose = !address, readsNearby = true, predict = helps && choices.predict, grammar = helps && choices.grammar)
 }

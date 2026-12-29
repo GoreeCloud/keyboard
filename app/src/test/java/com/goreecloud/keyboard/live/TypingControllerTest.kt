@@ -255,7 +255,7 @@ class TypingControllerTest {
 
     @Test fun nextWordPreviewIsGatedAndDoesNotEdit() {
         val editor = FakeEditor("see you ")
-        val typing = controller(editor)
+        val typing = controller(editor, everything.copy(predict = true))
         assertEquals(listOf("soon", "tomorrow", "later"), typing.nextWordPreview())
         assertEquals("see you ", editor.text)
         assertTrue(typing.strip.chips.isEmpty())
@@ -273,6 +273,45 @@ class TypingControllerTest {
         assertEquals(0, editor.reads)
         typing.start(TypingRules(readsNearby = true, prose = true))
         assertTrue(typing.nextWordPreview().isEmpty())
+        assertEquals(0, editor.reads)
+    }
+
+    @Test fun livePredictionCommitsOnlyTheChosenWord() {
+        val editor = FakeEditor("see you")
+        val typing = controller(editor, everything.copy(predict = true))
+        typing.space(1000)
+        assertEquals(listOf("soon", "tomorrow", "later"), typing.strip.chips.map { it?.text })
+        val shown = typing.strip
+        assertTrue(typing.choose(0, shown))
+        assertEquals("see you soon ", editor.text)
+        assertFalse(typing.choose(0, shown))
+        assertEquals("see you soon ", editor.text)
+    }
+
+    @Test fun grammarRequiresExplicitSelectionAndRevalidates() {
+        val editor = FakeEditor("I is ")
+        val typing = controller(editor, everything.copy(grammar = true))
+        typing.refresh()
+        assertEquals("I is ", editor.text)
+        assertEquals(ChipKind.GRAMMAR, typing.strip.chips.first()?.kind)
+        val shown = typing.strip
+        editor.text = "He are "; editor.cursor = editor.text.length
+        assertFalse(typing.choose(0, shown))
+        assertEquals("He are ", editor.text)
+        typing.refresh()
+        assertTrue(typing.choose(0))
+        assertEquals("He is ", editor.text)
+        assertTrue(typing.undo())
+        assertEquals("He are ", editor.text)
+    }
+
+    @Test fun grammarAndPredictionsNeverReadPrivateText() {
+        val editor = FakeEditor("I is ")
+        val typing = controller(editor, TypingRules())
+        editor.reads = 0
+        typing.refresh()
+        assertTrue(typing.strip.chips.isEmpty())
+        assertFalse(typing.choose(0))
         assertEquals(0, editor.reads)
     }
 

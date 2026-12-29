@@ -1,5 +1,13 @@
 # Changelogs
 
+## 2026-12-29 — live language and editing tools (development candidate)
+- Show and accept native next-word predictions in the existing suggestion strip. The original 40-context English heuristic is not a trained language model.
+- Re-rank existing swipe candidates using a small bounded context bonus; geometry still dominates.
+- Offer eight conservative subject/verb grammar patterns for explicit acceptance, with existing correction undo. No automatic grammar rewrite.
+- Add toolbar/suggestion switch, dictionary shortcut, cursor left/right, select-all, explicit Android copy/cut/paste, and last-correction undo; retain existing emoji, encrypted saved items, layout and settings controls. No clipboard history capture.
+- Add independent prediction/grammar settings; preserve sensitive-field denials, no network permission or new dependencies.
+- 251 local unit tests passed, Android test compilation and debug lint passed. Hosted runtime and real-device verification pending. Prior #43 runtime failed with stretched emulator touches; updated fixture uses real monotonic asynchronously enqueued events and retains strict interval and output assertions.
+
 ## 2026-12-29 — suggestion safety and headless prediction (development only)
 - Bind suggestion actions to the displayed strip and editor generation; reject stale or changed context and selections.
 - Preserve refused word-delete restore fragments only on unchanged bounded editor context; avoid replay after ambiguous writes.

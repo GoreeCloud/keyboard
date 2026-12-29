@@ -5,7 +5,7 @@ import java.util.Locale
 /**
  * Small original English phrase baseline, not a trained language model.
  * No learning, user vocabulary, history, file access or network. Unknown context abstains.
- * The preview is deliberately headless until toolbar and prediction behavior are approved.
+ * Used by the bounded suggestion strip and contextual swipe ranking.
  */
 internal object NextWordEngine {
     const val CONTEXT_LIMIT = 48

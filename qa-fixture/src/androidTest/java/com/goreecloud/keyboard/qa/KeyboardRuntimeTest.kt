@@ -179,10 +179,32 @@ class KeyboardRuntimeTest {
             stable
         }
         assertTrue("Fixture lost focus before touch $label; ${diagnostics()}", onMain { editor.hasWindowFocus() })
-        tap(requireNotNull(target), label, holdMillis,
-            targetLongClickable.takeIf { label == "Shift" && holdMillis >= ViewConfiguration.getLongPressTimeout().toLong() },
-            pauseMillis = if (twice) 45L else 180L)
-        if (twice) tap(requireNotNull(target), label, holdMillis)
+        if (twice) {
+            // Synchronous per-event injection can block for hundreds of milliseconds on hosted
+            // emulators. Enqueue ordered real touchscreen events with measured monotonic times.
+            val bounds = requireNotNull(target)
+            var firstRelease = 0L
+            repeat(2) { index ->
+                val downAt = SystemClock.uptimeMillis()
+                fun send(action: Int, at: Long) {
+                    val event = MotionEvent.obtain(downAt, at, action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                        .apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+                    try { assertTrue("Double Shift touch rejected", automation.injectInputEvent(event, false)) }
+                    finally { event.recycle() }
+                }
+                send(MotionEvent.ACTION_DOWN, downAt)
+                SystemClock.sleep(holdMillis)
+                val release = SystemClock.uptimeMillis()
+                send(MotionEvent.ACTION_UP, release)
+                if (index == 0) { firstRelease = release; SystemClock.sleep(45) }
+                else {
+                    lastTouch = "Double Shift actual release interval=${release - firstRelease}ms"
+                    assertTrue(lastTouch, release - firstRelease in 1..300)
+                }
+            }
+            SystemClock.sleep(180)
+        } else tap(requireNotNull(target), label, holdMillis,
+            targetLongClickable.takeIf { label == "Shift" && holdMillis >= ViewConfiguration.getLongPressTimeout().toLong() })
         // Do not re-open the editor or retry a touch: that would hide a navigation regression.
         await("fixture focused after key: $label") { onMain { editor.hasWindowFocus() } }
     }
@@ -247,7 +269,22 @@ class KeyboardRuntimeTest {
         visible("Search emoji")
         key("Letters")
         visible("q")
-        println("QA checkpoint: swiped words, undo, fix and emoji panel")
+        onMain { editor.fields.getValue(name).apply { setText("see you "); setSelection(length()) } }
+        visible("Next word: soon")
+        key("Next word: soon")
+        textEquals(editor, name, "see you soon ")
+        onMain { editor.fields.getValue(name).apply { setText("I is "); setSelection(length()) } }
+        visible("Grammar suggestion: I am")
+        key("Grammar suggestion: I am")
+        textEquals(editor, name, "I am ")
+        onMain { editor.fields.getValue(name).apply { setText("see you "); setSelection(length()) } }
+        visible("Show toolbar")
+        key("Show toolbar")
+        visible("Dictionary")
+        key("Select all")
+        key("Back to suggestions")
+        onMain { editor.fields.getValue(name).setText("") }
+        println("QA checkpoint: swiped words, undo, fix, emoji panel, next word, grammar and toolbar")
     }
     private fun visible(label: String) = await("keyboard label: $label") { find(product, label) != null }
     private fun <T> onMain(block: () -> T): T {

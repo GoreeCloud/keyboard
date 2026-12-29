@@ -11,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -67,6 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal enum class Panel { NONE, EMOJI, EMOJI_SEARCH, SAVED }
+internal enum class EditorTool { LEFT, RIGHT, SELECT_ALL, COPY, CUT, PASTE, UNDO }
 
 /** One saved item as the keyboard shows it. The text leaves memory when the panel closes. */
 internal class PanelClip(val title: String, val text: String, val color: Color, val pinned: Boolean)
@@ -88,6 +91,7 @@ internal data class KeyboardScreen(
     val recent: List<String> = emptyList(),
     val saved: SavedState = SavedState.Loading,
     val offerSwitch: Boolean = false,
+    val toolsOpen: Boolean = false,
     /** Rises each time the keyboard opens. */
     val opened: Int = 0,
 )
@@ -101,6 +105,9 @@ internal interface KeyboardHandler {
     fun deleteWords(count: Int)
     fun endDeleteWords()
     fun choose(index: Int, generation: Long, expected: Strip)
+    fun toggleTools(generation: Long)
+    fun dictionary(generation: Long)
+    fun editAction(generation: Long, action: EditorTool)
     fun panel(panel: Panel)
     fun emoji(text: String)
     fun paste(clip: PanelClip)
@@ -405,7 +412,33 @@ private fun actionGlyph(label: String): Glyph = when (label) {
                 if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
             }
             screen.panel == Panel.EMOJI_SEARCH -> EmojiSearchRow(screen, handler)
-            screen.panel == Panel.NONE && screen.strip.chips.any { it != null } -> Chips(screen.strip, screen.session.generation, handler, moving)
+            screen.panel == Panel.NONE && !screen.toolsOpen && screen.strip.chips.any { it != null } -> {
+                Tool(Glyph.BOARD, "Show toolbar", false, Modifier.width(44.dp)) { handler.toggleTools(screen.session.generation) }
+                Chips(screen.strip, screen.session.generation, handler, moving)
+            }
+            screen.panel == Panel.NONE && screen.toolsOpen && policy.layout == Layout.TEXT -> {
+                Tool(Glyph.BACK, "Back to suggestions", false, Modifier.width(44.dp)) { handler.toggleTools(screen.session.generation) }
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    val generation = screen.session.generation
+                    val width = Modifier.width(50.dp)
+                    Tool(Glyph.EMOJI, "Emoji", false, width) { handler.panel(Panel.EMOJI) }
+                    Tool(Glyph.SAVED, "Saved items", false, width) { handler.panel(Panel.SAVED) }
+                    Tool(Glyph.SEARCH, "Dictionary", false, width) { handler.dictionary(generation) }
+                    Tool(Glyph.BACK, "Cursor left", false, width) { handler.editAction(generation, EditorTool.LEFT) }
+                    Tool(Glyph.GO, "Cursor right", false, width) { handler.editAction(generation, EditorTool.RIGHT) }
+                    TextTool("All", "Select all", width) { handler.editAction(generation, EditorTool.SELECT_ALL) }
+                    Tool(Glyph.COPY, "Copy selection", false, width) { handler.editAction(generation, EditorTool.COPY) }
+                    TextTool("Cut", "Cut selection", width) { handler.editAction(generation, EditorTool.CUT) }
+                    TextTool("Paste", "Paste from Android clipboard", width) { handler.editAction(generation, EditorTool.PASTE) }
+                    TextTool("Undo", "Undo last typing correction", width) { handler.editAction(generation, EditorTool.UNDO) }
+                    Tool(Glyph.HAND, "One-handed", choices.hand != Hand.OFF, width) {
+                        KeyboardSettings.change { it.copy(hand = if (it.hand == Hand.OFF) Hand.RIGHT else Hand.OFF) }
+                    }
+                    Tool(null, "Number row", choices.numberRow, width) { KeyboardSettings.change { it.copy(numberRow = !it.numberRow) } }
+                    Tool(Glyph.SETTINGS, "Settings", false, width, handler::settings)
+                    if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, width, handler::switchKeyboard)
+                }
+            }
             policy.layout != Layout.TEXT -> {
                 Spacer(Modifier.weight(1f))
                 if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
@@ -420,6 +453,7 @@ private fun actionGlyph(label: String): Glyph = when (label) {
                 }
                 Tool(null, "Number row", choices.numberRow, each) { KeyboardSettings.change { it.copy(numberRow = !it.numberRow) } }
                 Tool(Glyph.SETTINGS, "Settings", false, each, handler::settings)
+                if (screen.panel == Panel.NONE) Tool(Glyph.OPEN, "More tools", false, each) { handler.toggleTools(screen.session.generation) }
                 if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, each, handler::switchKeyboard)
             }
         }
@@ -435,6 +469,13 @@ private fun actionGlyph(label: String): Glyph = when (label) {
         val ink = if (on) colors.onTint else colors.onKey
         if (glyph != null) Glyph(glyph, ink) else FixedText("123", 14.dp, ink, FontWeight.Bold)
     }
+}
+
+@Composable private fun TextTool(text: String, label: String, modifier: Modifier, action: () -> Unit) {
+    val colors = LocalKeyboardColors.current
+    Box(modifier.height(44.dp).clickable(role = Role.Button, onClick = action)
+        .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { action(); true } },
+        contentAlignment = Alignment.Center) { FixedText(text, 13.dp, colors.onKey) }
 }
 
 @Composable private fun RowScope.Chips(strip: Strip, generation: Long, handler: KeyboardHandler, moving: Boolean) {
@@ -454,7 +495,7 @@ private fun actionGlyph(label: String): Glyph = when (label) {
                 .then(if (chip == null) Modifier else Modifier.clickable(role = Role.Button) { handler.choose(index, generation, strip) }
                     .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(index, generation, strip); true } })
                 .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                if (chip != null) Text(if (chip.kind == ChipKind.KEEP_TYPED) "“${chip.text}”" else chip.text,
+                if (chip != null) Text(if (chip.kind == ChipKind.KEEP_TYPED) "“${chip.text}”" else chip.text.trimEnd(),
                     Modifier.graphicsLayer { if (chip.kind == ChipKind.MAIN) { scaleX = pop.value; scaleY = pop.value; alpha = min(1f, pop.value * 1.4f - .4f) } },
                     if (chip.kind == ChipKind.MAIN) colors.accent else colors.onKey, fontSize = 17.sp,
                     fontWeight = if (chip.kind == ChipKind.MAIN) FontWeight.SemiBold else FontWeight.Normal,
@@ -468,6 +509,8 @@ private fun spoken(chip: Chip): String = when (chip.kind) {
     ChipKind.MAIN -> "Suggestion, chosen: ${chip.text}"
     ChipKind.WORD -> "Suggestion: ${chip.text}"
     ChipKind.KEEP_TYPED -> "Keep what you typed: ${chip.text}"
+    ChipKind.NEXT -> "Next word: ${chip.text}"
+    ChipKind.GRAMMAR -> "Grammar suggestion: ${chip.text.trimEnd()}"
 }
 
 @Composable private fun HeldLayer(held: () -> HeldChoices?, left: Float, top: Float) {

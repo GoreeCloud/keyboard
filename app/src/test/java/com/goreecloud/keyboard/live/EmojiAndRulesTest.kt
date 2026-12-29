@@ -46,7 +46,7 @@ class EmojiAndRulesTest {
         assertTrue(mail.swipe); assertFalse(mail.fix || mail.suggest || mail.prose)
         val quiet = rules(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         assertTrue(quiet.prose); assertFalse(quiet.fix || quiet.suggest)
-        assertEquals(TypingRules(true, true, true, true, true), rules(InputType.TYPE_CLASS_TEXT))
+        assertEquals(TypingRules(true, true, true, true, true, true, true), rules(InputType.TYPE_CLASS_TEXT))
     }
 
     @Test fun ownWordsAndTopicsCanBeSwipedAndAreKept() {
