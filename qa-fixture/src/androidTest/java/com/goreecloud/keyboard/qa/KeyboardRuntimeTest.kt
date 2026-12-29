@@ -269,19 +269,38 @@ class KeyboardRuntimeTest {
         visible("Search emoji")
         key("Letters")
         visible("q")
-        onMain { editor.fields.getValue(name).apply { setText("see you "); setSelection(length()) } }
+        // Setting text in the external editor can restart the IME, clearing its
+        // transient strip. Predictions and grammar are driven by the real key
+        // press, not by a synthetic replacement of the editor's contents.
+        fun typePhrase(phrase: String) {
+            onMain { editor.fields.getValue(name).setText("") }
+            textEquals(editor, name, "")
+            visible("q")
+            phrase.forEach { letter ->
+                when {
+                    letter == ' ' -> key("Space")
+                    letter.isUpperCase() -> { key("Shift"); key(letter.toString()) }
+                    else -> key(letter.toString())
+                }
+            }
+            textEquals(editor, name, phrase)
+        }
+        typePhrase("see you ")
         visible("Next word: soon")
         key("Next word: soon")
         textEquals(editor, name, "see you soon ")
-        onMain { editor.fields.getValue(name).apply { setText("I is "); setSelection(length()) } }
+        typePhrase("I is ")
         visible("Grammar suggestion: I am")
         key("Grammar suggestion: I am")
         textEquals(editor, name, "I am ")
-        onMain { editor.fields.getValue(name).apply { setText("see you "); setSelection(length()) } }
+        typePhrase("see you ")
         visible("Show toolbar")
         key("Show toolbar")
         visible("Dictionary")
         key("Select all")
+        await("toolbar selects the full synthetic phrase") { onMain {
+            editor.fields.getValue(name).let { it.selectionStart == 0 && it.selectionEnd == it.length() }
+        } }
         key("Back to suggestions")
         onMain { editor.fields.getValue(name).setText("") }
         println("QA checkpoint: swiped words, undo, fix, emoji panel, next word, grammar and toolbar")
