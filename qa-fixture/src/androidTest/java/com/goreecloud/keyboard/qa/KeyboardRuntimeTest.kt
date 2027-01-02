@@ -355,10 +355,21 @@ class KeyboardRuntimeTest {
         textEquals(editor, name, "see y ")
         key("Paste")
         textEquals(editor, name, "see you ")
+        // Some apps start the same text box again after a change. The panel stays, and still works.
+        onMain { editor.getSystemService(android.view.inputmethod.InputMethodManager::class.java).restartInput(editor.fields.getValue(name)) }
+        SystemClock.sleep(600)
+        visible("Select with the arrows")
         key("Select all"); selected(0, 8)
         key("Delete")
         textEquals(editor, name, "")
         key("Letters")
+        visible("q")
+        // Another text box never begins with the panel open.
+        key("Edit")
+        visible("Select with the arrows")
+        field(editor, "QA password editor")
+        visible(PRIVATE_BOX)
+        assertNull("No editing panel in a private box", find(product, "Select with the arrows"))
         visible("q")
         println("QA checkpoint: tools switch and every control of the editing panel")
     }

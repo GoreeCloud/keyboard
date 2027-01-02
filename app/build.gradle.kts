@@ -10,8 +10,8 @@ android {
         applicationId = "com.goreecloud.keyboard"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1-dev"
+        versionCode = 3
+        versionName = "0.1.2-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("dictionary-packs"))

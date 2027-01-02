@@ -1,6 +1,7 @@
 # Changelogs
 
-## 2027-01-01 — editing panel and real next words (development candidate)
+## 2027-01-01 — editing panel and real next words (development candidate, 0.1.2-dev, version code 3)
+- The editing panel stays open when an app starts the same text box again, as some do after Undo. Found on a phone; the on-screen test now covers it. Another text box always begins with the keys.
 - Editing panel, as in the approved drawing: arrows, word jumps, start and end of the line, select, select all, cut, copy, paste, undo, space and delete in place of the keys. Holding an arrow or delete repeats it. The text box moves its own cursor; an arrow is not sent when the cursor is already at the edge.
 - A round button beside the suggestions leads to the tools and back, so next words no longer hide the emoji button. Typing brings the words back.
 - Next words come from 41,748 contexts counted in Tatoeba's English sentences (CC BY 2.0 FR, credited in `NOTICE`), in place of 40 phrases. On 575,748 places in sentences that were kept apart, the word that came next was among the three offered 36.1% of the time; the 40 phrases reached 1.2%. They are on again at first, and the switch stays in settings.

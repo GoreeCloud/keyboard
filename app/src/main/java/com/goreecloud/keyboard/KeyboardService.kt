@@ -64,6 +64,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private var cursor = -1
     private var selected = false
     private var autoShift = false
+    /** The text box of this session: only its app, its number and its kind. */
+    private var editing: Triple<String?, Int, Int>? = null
     private var diagnosticAllowed = false
     private var view: ComposeView? = null
     private val typing = TypingController { currentInputConnection?.let(::Port) }
@@ -147,7 +149,12 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     override fun onEvaluateFullscreenMode() = false
 
     // From Android 13, the phone shows its own switch button below the keyboard.
-    private fun begin(info: EditorInfo?, opened: Boolean) {
+    private fun begin(info: EditorInfo?, opened: Boolean, restarting: Boolean) {
+        // Some apps start the same text box again after Undo or Paste. The editing panel must not close under the finger.
+        val box = info?.let { Triple(it.packageName, it.fieldId, it.inputType) }
+        val stays = restarting && box != null && box == editing && screen.panel == Panel.EDIT
+        val selecting = stays && screen.selecting
+        editing = box
         sequence++
         inputType = info?.inputType ?: 0
         cursor = info?.initialSelEnd ?: -1
@@ -162,6 +169,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         val rules = typingRules(inputType, policy, KeyboardSettings.choices)
         screen = KeyboardScreen(Session(sequence, policy, info != null, analyticsAllowed),
             helps = rules.swipe, emoji = screen.emoji, recent = screen.recent,
+            panel = if (stays && !policy.privateField && policy.layout == Layout.TEXT) Panel.EDIT else Panel.NONE, selecting = selecting,
             offerSwitch = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && shouldOfferSwitchingToNextInputMethod(), opened = screen.opened + if (opened) 1 else 0)
         TypingData.load(this)
         typing.words = TypingData.words
@@ -177,6 +185,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         ModeDiagnostics.event(diagnosticAllowed, ModeTrace.END, sequence, session.mode)
         diagnosticAllowed = false
         sequence++
+        editing = null
         selected = false
         cursor = -1
         inputType = 0
@@ -187,11 +196,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
-        begin(attribute, opened = false)
+        begin(attribute, opened = false, restarting)
     }
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        begin(info, opened = !restarting)
+        begin(info, opened = !restarting, restarting)
     }
     override fun onFinishInputView(finishingInput: Boolean) {
         end()
