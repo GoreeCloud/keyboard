@@ -29,6 +29,8 @@ internal object TypingData {
     private var lexicon: SwipeLexicon? = null
     private var asked = false
     private var version = 0
+    /** The finder and helper hold, or will soon hold, the bundled list and nothing else. */
+    private var builtFromListOnly = true
     private var personal: Set<String>? = null
     var words: WordHelper? = null
         private set
@@ -62,6 +64,11 @@ internal object TypingData {
         val extra = KeyboardSettings.choices.topics.flatMap { it.words }.toSet() +
             runCatching { InstalledPackStore(app).load() }.getOrDefault(emptyList()).flatMap { it.words }
         personal = own
+        val plain = own.isEmpty() && extra.isEmpty()
+        // Without words of the person's own, the lists that were built at the start are the right ones.
+        // [version] stays as it is: a build that is still on its way to this same state must count.
+        if (plain && builtFromListOnly) return
+        builtFromListOnly = plain
         val wanted = ++version
         worker.execute {
             val all = runCatching { withPersonal(list, own, extra) }.getOrDefault(list)

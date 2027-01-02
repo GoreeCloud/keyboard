@@ -43,7 +43,8 @@ internal data class Strip(val chips: List<Chip?> = emptyList(), val fresh: Int =
  */
 internal class TypingController(private val editor: () -> EditorPort?) {
     private class Swiped(val inserted: String, val word: String, val others: List<String>)
-    private class Fixed(val from: String, val to: String)
+    /** [end] is what ended the word: a space or a punctuation mark. */
+    private class Fixed(val from: String, val to: String, val end: String = " ")
 
     var words: WordHelper? = null
     var decoder: SwipeDecoder? = null
@@ -53,6 +54,8 @@ internal class TypingController(private val editor: () -> EditorPort?) {
     private var swiped: Swiped? = null
     private var fixed: Fixed? = null
     private var lastSpace: Long? = null
+    /** What a tapped suggestion wrote, with the space that we added. That space makes room for punctuation. */
+    private var chosen: String? = null
     private val removed = ArrayList<String>()
 
     fun start(rules: TypingRules) {
@@ -66,6 +69,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         swiped = null
         fixed = null
         lastSpace = null
+        chosen = null
         removed.clear()
     }
 
@@ -74,6 +78,11 @@ internal class TypingController(private val editor: () -> EditorPort?) {
     /** One typed character. After a swiped word, a letter starts a new word by itself. */
     fun character(text: String): Boolean {
         val port = editor() ?: return false
+        if (rules.prose) {
+            if (text in CLOSING && closeUp(port, text)) return true
+            if (text in ENDING && fixBefore(port, text)) return true
+            if (address(port, text)) return true
+        }
         val space = swiped != null && rules.prose && text.first().isLetterOrDigit() &&
             nearby(1)?.lastOrNull()?.isLetterOrDigit() == true
         val done = port.commit(if (space) " $text" else text)
@@ -81,8 +90,47 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         return done
     }
 
+    /** "hello " and a full stop become "hello.", but only when the space is ours and still there. */
+    private fun closeUp(port: EditorPort, text: String): Boolean {
+        val word = chosen ?: return false
+        if (!endsWith(word) || !port.replaceBefore(1, text)) return false
+        edited()
+        return true
+    }
+
+    /** A slip is also fixed when punctuation ends the word. Delete brings back what was typed. */
+    private fun fixBefore(port: EditorPort, text: String): Boolean {
+        if (!rules.fix || swiped != null || port.hasSelection()) return false
+        val before = nearby() ?: return false
+        val typed = wordAtEnd(before)
+        if (typed.isEmpty() || insideWord(port)) return false
+        val better = words?.fix(typed, sentenceStart(before.dropLast(typed.length))) ?: return false
+        if (!port.replaceBefore(typed.length, better + text)) return false
+        forget()
+        fixed = Fixed(typed, better, text)
+        refresh(newWord = true)
+        return true
+    }
+
+    /** "edit.com", "i.e" or "host:80": text straight after the mark is no new sentence, so the fix is taken back. */
+    private fun address(port: EditorPort, text: String): Boolean {
+        val fix = fixed ?: return false
+        if (fix.end != "." && fix.end != ":" || !text.first().isLetterOrDigit() && text != "/") return false
+        if (!endsWith(fix.to + fix.end)) return false
+        if (!port.replaceBefore(fix.to.length + fix.end.length, fix.from + fix.end + text)) return false
+        edited()
+        return true
+    }
+
     fun space(now: Long): Boolean {
         val port = editor() ?: return false
+        // The suggestion already added this space. Pressing it again must not write a second one.
+        if (rules.prose && chosen?.let(::endsWith) == true) {
+            forget()
+            lastSpace = now
+            refresh()
+            return true
+        }
         val before = nearby()
         val earlier = lastSpace
         val doubled = rules.prose && before != null && earlier != null && now - earlier in 0..DOUBLE_SPACE_MS &&
@@ -112,7 +160,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         forget()
         val done = when {
             word != null && endsWith(word.inserted) -> port.replaceBefore(word.inserted.length, "")
-            fix != null && endsWith(fix.to + " ") -> port.replaceBefore(fix.to.length + 1, fix.from + " ")
+            fix != null && endsWith(fix.to + fix.end) -> port.replaceBefore(fix.to.length + fix.end.length, fix.from + fix.end)
             else -> false
         }
         refresh()
@@ -141,7 +189,9 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         if (removed.isNotEmpty()) return
         val word = swiped
         val fix = fixed
-        if (word != null && !endsWith(word.inserted) || fix != null && !endsWith(fix.to + " ")) edited() else refresh()
+        val added = chosen
+        if (word != null && !endsWith(word.inserted) || fix != null && !endsWith(fix.to + fix.end) ||
+            added != null && !endsWith(added)) edited() else refresh()
     }
 
     /** Sliding left from delete: [count] words in total are gone. Sliding back returns them. */
@@ -219,7 +269,9 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         if (chip.kind == ChipKind.NEXT) {
             if (chip.text !in nextWordPreview()) return false
             val done = port.commit(chip.text + " ")
-            edited()
+            forget()
+            if (done) chosen = chip.text + " "
+            refresh()
             return done
         }
         if (chip.kind == ChipKind.GRAMMAR) {
@@ -244,7 +296,9 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         if (fixed != null) return if (chip.kind == ChipKind.KEEP_TYPED) undo() else true
         val typed = wordAtEnd(nearby() ?: return false)
         if (typed.isEmpty() || insideWord(port) || !port.replaceBefore(typed.length, chip.text + " ")) return false
-        edited()
+        forget()
+        chosen = chip.text + " "
+        refresh()
         return true
     }
 
@@ -304,6 +358,9 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         private const val EMOJI_REACH = 40
         private const val SWIPE_CHOICES = 6
         private const val DOUBLE_SPACE_MS = 500L
+        /** Marks that take the place of the space after a tapped word. Not ":", so that "hello :)" keeps its space. */
+        private val CLOSING = setOf(".", ",", "?", "!")
+        private val ENDING = CLOSING + setOf(";", ":")
         private const val NO_SPACE_AFTER = "([{<\"“‘'/@#-_"
         private const val BEFORE_WORD = "([{\"“‘'¿¡—–"
         private val LAST_WORD = Regex("\\S*\\s*$")
