@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
@@ -33,6 +32,8 @@ import com.goreecloud.keyboard.MainButton
 import com.goreecloud.keyboard.PanelText
 import com.goreecloud.keyboard.Pill
 import com.goreecloud.keyboard.SoftButton
+import com.goreecloud.keyboard.clipShade
+import com.goreecloud.keyboard.kindGlyph
 import com.goreecloud.keyboard.settings.KeyboardSettings
 import com.goreecloud.keyboard.surface.Glyph
 
@@ -50,6 +51,14 @@ internal class ClipboardStudio(private val context: Context, private val foregro
     private var sort by mutableStateOf(ClipSort.MANUAL)
     private var query by mutableStateOf("")
     private var filter by mutableStateOf<ClipColor?>(null)
+    /** The item that the keyboard asked to edit. */
+    private var wanted by mutableStateOf<String?>(null)
+
+    fun want(id: String?) { wanted = id }
+    /** Opens the list as soon as this page is really in front. Before that, nothing is read. */
+    fun show() { if (!opened && !error) open() }
+    /** Only for a page of this app, never for another one. */
+    fun text(id: String): String? = if (!foreground()) null else runCatching { store.load().active(System.currentTimeMillis()).items.find { it.id == id }?.text }.getOrNull()
 
     fun close() {
         opened = false
@@ -153,10 +162,13 @@ internal class ClipboardStudio(private val context: Context, private val foregro
         PanelText(if (keeps) "What you copy on this phone waits here and in the keyboard, ready to paste with one tap. It leaves after 10 minutes unless you pin it. It is encrypted and stays on this phone."
             else "Save copied text here and paste it from the keyboard with one tap. It leaves after 10 minutes unless you pin it. It is encrypted and stays on this phone.")
         if (status.isNotEmpty()) PanelText(status, strong = true)
+        LaunchedEffect(Unit) { show() }
         if (!opened) {
             MainButton("Open saved clipboard", Modifier.fillMaxWidth()) { open() }
         } else {
-            if (!confirmSave) MainButton("Save current clipboard", Modifier.fillMaxWidth()) { confirmSave = true }
+            // By hand only while nothing is kept by itself.
+            if (keeps) Unit
+            else if (!confirmSave) MainButton("Save current clipboard", Modifier.fillMaxWidth()) { confirmSave = true }
             // Inline confirmation retains the Activity's actual window focus for
             // foreground-only clipboard access and avoids dialog-focus races.
             else {
@@ -218,19 +230,32 @@ internal class ClipboardStudio(private val context: Context, private val foregro
                         var menu by remember { mutableStateOf(false) }
                         var editing by remember { mutableStateOf(false) }
                         var draft by remember { mutableStateOf(clip.title) }
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.raised).padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        var actions by remember { mutableStateOf(wanted == clip.id) }
+                        var writing by remember { mutableStateOf(if (wanted == clip.id) clip.text else null) }
+                        LaunchedEffect(Unit) { if (wanted == clip.id) wanted = null }
+                        val shade = clipShade(clip.color, colors.dark)
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(shade.first)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             // One coherent accessibility summary links the visible
                             // ordinal, color, title and payload. Actions remain separate
                             // focusable controls; no dependence on virtual parent depth.
                             val summary = clipboardCardSummary(index, clip)
                             Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = summary }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Box(Modifier.size(10.dp).clip(CircleShape).background(clipColor(clip.color)))
-                                    Text(clip.title, Modifier.weight(1f), colors.onKey, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    if (clip.pinned) Glyph(Glyph.PIN, colors.accent, size = 16.dp)
+                                Row(Modifier.padding(end = 30.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Glyph(if (clip.pinned) Glyph.PIN else kindGlyph(clip.text), shade.second, size = 18.dp)
+                                    Text(clip.title, Modifier.weight(1f), shade.second, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
-                                Text(clip.text, color = colors.soft, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                                Text(clip.text, color = colors.onKey, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                            }
+                            writing?.let { text ->
+                                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.page).padding(12.dp, 10.dp)) {
+                                    BasicTextField(text, { writing = it.take(ClipboardCollection.MAX_CHARS) }, Modifier.fillMaxWidth().heightIn(max = 220.dp).semantics { contentDescription = "Item text" },
+                                        textStyle = TextStyle(colors.onKey, fontSize = 15.sp, lineHeight = 20.sp), cursorBrush = SolidColor(colors.accent))
+                                }
+                                FlowRow {
+                                    TextButton(enabled = ClipboardCollection.validText(text), onClick = { change("Not saved. Another item may have the same text.") { it.edit(clip.id, text) }; writing = null }) { Text("Save text change") }
+                                    TextButton(onClick = { writing = null }) { Text("Cancel text change") }
+                                }
                             }
                             if (editing) {
                                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.page).padding(12.dp, 10.dp)) {
@@ -244,12 +269,13 @@ internal class ClipboardStudio(private val context: Context, private val foregro
                                     TextButton(onClick = { editing = false }) { Text("Cancel title edit") }
                                 }
                             }
-                            FlowRow {
+                            if (actions) FlowRow {
                                 GlyphButton(Glyph.COPY, "Copy") { copy(clip.id) }
                                 GlyphButton(if (clip.pinned) Glyph.UNPIN else Glyph.PIN, if (clip.pinned) "Unpin" else "Pin until removed") {
                                     change { it.pin(clip.id, !clip.pinned, System.currentTimeMillis()) }
                                 }
-                                GlyphButton(Glyph.EDIT, "Edit title") { draft = clip.title; editing = !editing }
+                                GlyphButton(Glyph.EDIT, "Edit text") { writing = if (writing == null) clip.text else null }
+                                GlyphButton(Glyph.LINES, "Edit title") { draft = clip.title; editing = !editing }
                                 GlyphButton(Glyph.COLOR, "Item ${index + 1} color: $label", tint = clipColor(clip.color)) { menu = !menu }
                                 if (manual) {
                                     val previousId = items.getOrNull(index - 1)?.id
@@ -263,11 +289,13 @@ internal class ClipboardStudio(private val context: Context, private val foregro
                                 }
                                 GlyphButton(Glyph.REMOVE, "Remove") { change { it.remove(clip.id) } }
                             }
-                            if (menu) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (menu && actions) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 ClipColor.entries.forEach { color ->
                                     GlyphButton(Glyph.COLOR, name(color.name), tint = clipColor(color)) { menu = false; change { it.color(clip.id, color) } }
                                 }
                             }
+                        }
+                        Box(Modifier.align(Alignment.TopEnd)) { GlyphButton(Glyph.MORE, "Menu of item ${index + 1}", tint = shade.second) { actions = !actions } }
                         }
                     }
                 }

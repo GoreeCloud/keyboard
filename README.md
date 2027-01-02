@@ -8,7 +8,7 @@ Native Android-only, offline-first system keyboard for the GoreeCloud personal a
 - **Keyboard:** letters, symbols, number, phone and date layouts, emoji with search, saved items to paste, one-handed mode, number row, light and dark, four colors.
 - **App:** first-use setup and settings. Saved items ([Clipboard Studio](docs/CLIPBOARD_STUDIO.md)), your own words, topics and reviewed word packs ([Dictionary Studio](docs/DICTIONARY_STUDIO.md)). An optional lookup hands one confirmed word to an external browser.
 - **Private boxes:** in password, PIN and no-learning boxes, all of this help is off and the text around the cursor is never read.
-- **Offline:** Keyboard has no permission to use the internet. Optional counts of layout switches and Caps Lock are off by default and stay on the phone.
+- **Offline at first:** typing, swiping, fixes and suggestions never need the internet. AI writing help, translation, word meanings and word packs do; they are off until you turn internet on, and work only when you tap. Optional counts of layout switches and Caps Lock are off by default and stay on the phone.
 
 ## Build and qualification
 

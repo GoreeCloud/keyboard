@@ -3,7 +3,8 @@ import re
 import sys
 from pathlib import Path
 
-ALLOWED = {"com.goreecloud.keyboard.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+# The founder allowed optional internet access on January 2, 2027. Nothing else is allowed.
+ALLOWED = {"com.goreecloud.keyboard.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", "android.permission.INTERNET"}
 
 
 def verify(text: str) -> int:
@@ -28,5 +29,5 @@ if __name__ == "__main__":
     try:
         count = verify(Path(sys.argv[1]).read_text(encoding="utf-8"))
     except (ValueError, IndexError, OSError) as exc:
-        raise SystemExit(f"offline permission boundary failed: {exc}")
-    print(f"offline permission boundary passed ({count} requested permissions)")
+        raise SystemExit(f"permission boundary failed: {exc}")
+    print(f"permission boundary passed ({count} requested permissions)")

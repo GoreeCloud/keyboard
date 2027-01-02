@@ -4,7 +4,10 @@ import com.goreecloud.keyboard.settings.Accent
 import com.goreecloud.keyboard.settings.Hand
 import com.goreecloud.keyboard.settings.KeyboardChoices
 import com.goreecloud.keyboard.settings.KeyboardSettings
-import com.goreecloud.keyboard.settings.Look
+import com.goreecloud.keyboard.settings.HoldTime
+import com.goreecloud.keyboard.settings.KeyShape
+import com.goreecloud.keyboard.settings.Style
+import com.goreecloud.keyboard.settings.Tool
 import com.goreecloud.keyboard.swipe.SwipePoint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,8 +139,37 @@ class SurfaceTest {
         assertEquals(listOf("tap shift", "caps", "tap shift"), log)
     }
 
+    @Test fun theCommaHasItsOwnKeyOrWaitsUnderTheFullStop() {
+        val emoji = KeyGrid.letters(1000f, 120f, 12f, 18f, false)
+        assertNotNull(emoji.keys.find { it.id == KeyGrid.EMOJI }); assertNull(emoji.keys.find { it.id == "," })
+        assertEquals("a held full stop begins with the comma", ",", emoji.keys.first { it.id == "." }.alternates.first())
+        val comma = KeyGrid.letters(1000f, 120f, 12f, 18f, false, comma = true)
+        assertNull(comma.keys.find { it.id == KeyGrid.EMOJI }); assertNotNull(comma.keys.find { it.id == "," })
+        assertNotNull("always among the symbols", KeyGrid.symbols(1000f, 120f, 12f, 18f).keys.find { it.id == "," })
+    }
+
+    @Test fun toolsKeepTheirOrderAndNewOnesAreNotLost() {
+        val moved = com.goreecloud.keyboard.arrange(Tool.entries, Tool.SETTINGS, Tool.COPIED)
+        assertEquals(listOf(Tool.SETTINGS, Tool.COPIED, Tool.EDIT), moved.take(3))
+        assertEquals(Tool.entries.toSet(), moved.toSet())
+        assertEquals(moved, com.goreecloud.keyboard.arrange(moved, Tool.EDIT, Tool.EDIT))
+        val old = KeyboardSettings.read(mapOf("tools" to "EMOJI,EDIT,EMOJI,NOPE", "hiddenTools" to "SETTINGS,SPEAK"))
+        assertEquals(listOf(Tool.EMOJI, Tool.EDIT, Tool.COPIED), old.tools.take(3))
+        assertEquals(Tool.entries.size, old.tools.size)
+        assertEquals(KeyboardChoices.FIRST_PINS, old.pinnedTools)
+        val none = KeyboardSettings.read(mapOf("pinnedTools" to ""))
+        assertTrue("an empty row is a choice too", none.pinnedTools.isEmpty() && none.rowTools.isEmpty())
+        val full = KeyboardChoices().pin(Tool.THEMES)
+        assertEquals(6, full.rowTools.size); assertEquals("a full row stays", full, full.pin(Tool.SIZE))
+        assertEquals(listOf(Tool.EDIT, Tool.EMOJI, Tool.UNDO, Tool.REDO), KeyboardChoices().pin(Tool.COPIED).rowTools)
+        assertTrue("pinning shows a hidden tool", KeyboardChoices(hiddenTools = setOf(Tool.SPEAK)).pin(Tool.SPEAK).let { Tool.SPEAK in it.rowTools })
+        assertEquals("settings can never be hidden", setOf(Tool.SPEAK), old.hiddenTools)
+    }
+
     @Test fun choicesSurviveSavingAndDamageFallsBack() {
-        val chosen = KeyboardChoices(swipe = false, numberRow = true, accent = Accent.IRIS, look = Look.DARK, hand = Hand.LEFT, height = 115, setupDone = true, topics = setOf(com.goreecloud.keyboard.typing.DomainDictionary.HOMELAB))
+        val chosen = KeyboardChoices(swipe = false, numberRow = true, accent = Accent.IRIS, style = Style.BLACK, shape = KeyShape.OUTLINE, nightWithPhone = true, hold = HoldTime.LONG, sound = true, doubleSpace = false, commaKey = true,
+            floating = true, floatX = 10, floatY = 990, privately = true, internet = true, ai = false, translate = false, lookUp = true,
+            tools = Tool.entries.reversed(), hiddenTools = setOf(Tool.SPEAK, Tool.REDO), pinnedTools = setOf(Tool.ASK_AI), hand = Hand.LEFT, height = 115, setupDone = true, topics = setOf(com.goreecloud.keyboard.typing.DomainDictionary.HOMELAB))
         assertEquals(chosen, KeyboardSettings.read(KeyboardSettings.write(chosen)))
         assertEquals(KeyboardChoices(), KeyboardSettings.read(mapOf("height" to 900, "accent" to "PINK", "swipe" to "yes", "look" to 3)))
         assertEquals(KeyboardChoices(), KeyboardSettings.read(emptyMap<String, Any>()))

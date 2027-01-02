@@ -2,6 +2,7 @@ package com.goreecloud.keyboard.live
 
 import com.goreecloud.keyboard.swipe.SwipeLayout
 import com.goreecloud.keyboard.swipe.SwipeLexicon
+import com.goreecloud.keyboard.swipe.plainLetters
 import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.min
@@ -48,7 +49,9 @@ internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySe
     init {
         val all = LinkedHashMap<String, Entry>(lexicon.words.size * 2)
         lexicon.words.forEach { item ->
-            val lower = item.word.lowercase(Locale.ROOT)
+            // "mañana" is found by "manana", which is how it is typed on these keys.
+            val lower = plainLetters(item.word)
+            if (lower.isEmpty() || lower.length > MAX_WORD) return@forEach
             val first = all[lower]
             if (first == null) all[lower] = Entry(item.word, lower, item.frequency)
             else {
@@ -74,7 +77,7 @@ internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySe
         byShape.values.forEach { list -> list.sortByDescending { it.frequency } }
     }
 
-    fun known(word: String): Boolean = word.lowercase(Locale.ROOT) in byLower
+    fun known(word: String): Boolean = plainLetters(word) in byLower
 
     /** The word to write in place of [typed] when the person moves on, or null to leave it alone. */
     fun fix(typed: String, sentenceStart: Boolean = false, fits: Map<String, Double> = emptyMap()): String? {
@@ -88,6 +91,8 @@ internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySe
             // Only the person knows which of two ways is meant. The other one is offered, not written.
             if (lower in forms || own.word == typed) return null
             // "english" becomes "English" and "Iphone" becomes "iPhone". A capital that the person typed is never just taken away.
+            // "manana" becomes "mañana" when no word is written without the accent.
+            if (own.word.any { it.code > 127 }) return casing.apply(own.word)
             return own.word.takeIf { if (casing == Casing.AS_LISTED) it.any(Char::isUpperCase) else Casing.mixed(it) }
         }
         // An unknown word with a capital inside a sentence is probably a name.
@@ -109,7 +114,7 @@ internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySe
         val longer = completions(lower, fits)
         val found = (0 until maxOf(longer.size, near.size)).flatMap { listOfNotNull(longer.getOrNull(it), near.getOrNull(it)) }
         // Another way to write this very word comes first.
-        val same = forms[lower].orEmpty().filter { it != typed && it.lowercase(Locale.ROOT) == lower && (casing == Casing.AS_LISTED || it != lower) }
+        val same = forms[lower].orEmpty().filter { it != typed && plainLetters(it) == lower && (casing == Casing.AS_LISTED || it != lower) }
         return (same + found.map { casing.apply(it.word) })
             .filter { it != typed }.distinct().take(limit)
     }

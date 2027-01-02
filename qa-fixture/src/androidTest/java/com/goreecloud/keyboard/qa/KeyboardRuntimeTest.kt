@@ -288,11 +288,11 @@ class KeyboardRuntimeTest {
         typePhrase("see you ")
         visible("Next word: soon")
         // The approved switch leads to the tools and back. Neither hides the other for good.
-        assertNull("The words take the place of the tools", find(product, "Emoji"))
+        assertNull("The words take the place of the tools", find(product, "Saved items"))
         key("Show the tools")
-        visible("Emoji")
+        visible("Saved items")
         assertNull("The tools take the place of the words", find(product, "Next word: soon"))
-        key("Show the words")
+        key("Letters")
         visible("Next word: soon")
         key("Next word: soon")
         textEquals(editor, name, "see you soon ")
@@ -301,10 +301,12 @@ class KeyboardRuntimeTest {
         textEquals(editor, name, "see you soon.")
         // A slip before punctuation is fixed, and Delete brings it back.
         typePhrase("teh")
+        key("Numbers and symbols")
         key(",")
         textEquals(editor, name, "the,")
         key("Delete")
         textEquals(editor, name, "teh,")
+        key("Letters")
         typePhrase("I is ")
         visible("Grammar suggestion: I am")
         key("Grammar suggestion: I am")
@@ -467,6 +469,13 @@ class KeyboardRuntimeTest {
 
     private fun appButton(label: String) {
         appLocate(label)
+        // A control at the very bottom lies under the system's own gesture strip. A person scrolls it into reach first.
+        repeat(2) {
+            val window = appWindow()
+            val bounds = window?.let { match(it.root, product, label) }?.let { node -> Rect().also { node.getBoundsInScreen(it) } }
+            val strip = (48 * instrumentation.targetContext.resources.displayMetrics.density).toInt()
+            if (window != null && bounds != null && bounds.bottom > window.bounds.bottom - strip) appScroll(true)
+        }
         var previous: Rect? = null
         var target: Rect? = null
         await("stable focused product control: $label") {
@@ -946,6 +955,14 @@ class KeyboardRuntimeTest {
         }
     }
 
+    /** The actions of an item wait behind its three dots. An open menu stays open when the item moves. */
+    private fun itemButton(number: Int, label: String) {
+        repeat(2) {
+            if (appNode(label) == null) { appButton("Menu of item $number"); SystemClock.sleep(600) }
+        }
+        appButton(label)
+    }
+
     private fun clipboardScenario(editor: QaEditorActivity) {
         val manager = editor.getSystemService(android.content.ClipboardManager::class.java)
         fun launch(text: String, sensitive: Boolean = false) {
@@ -958,7 +975,6 @@ class KeyboardRuntimeTest {
                 manager.setPrimaryClip(clip)
             }
             openPage("saved")
-            appButton("Open saved clipboard")
         }
         fun leave() {
             // From the first settings page, one Back leaves the app. Never press it again on a guess:
@@ -983,7 +999,6 @@ class KeyboardRuntimeTest {
         }
         // The editing panel was tested before this, and what it cut and copied is here too. Begin with an empty list.
         openPage("saved")
-        appButton("Open saved clipboard")
         appButton("Clear all saved items")
         appButton("Delete all")
         leave()
@@ -992,7 +1007,6 @@ class KeyboardRuntimeTest {
         copy("GC synthetic copied secret", sensitive = true)
         copy("GC synthetic copied second")
         openPage("saved")
-        appButton("Open saved clipboard")
         appLocate("2 of 50 items")
         assertItem("Item 1 · Purple", "GC synthetic copied second")
         assertItem("Item 2 · Purple", "GC synthetic copied first")
@@ -1002,15 +1016,46 @@ class KeyboardRuntimeTest {
         onMain { editor.fields.getValue("QA plain editor").setText("") }
         key("Saved items")
         await("copied text in the keyboard") { find(product, "GC synthetic copied first") != null }
+        // The three dots of an item, in the keyboard itself.
+        key("Menu for: GC synthetic copied first")
+        visible("Share")
+        key("Pin")
+        visible("Unpin")
+        key("Blue")
+        key("Back to what you copied")
+        visible("GC synthetic copied first")
+        key("GC synthetic copied first")
+        textEquals(editor, "QA plain editor", "GC synthetic copied first")
+        key("Menu for: GC synthetic copied first")
+        key("Unpin")
+        visible("Pin")
+        key("Purple")
+        key("Back to what you copied")
+        println("QA checkpoint: the menu of a copied item pins, colors and pastes in the keyboard")
         key("Letters")
         hideKeyboard()
+        // Nothing is online at first: the writing help only says so.
+        field(editor, "QA plain editor")
+        key("Show the tools")
+        key("Ask AI")
+        visible("Internet is off")
+        key("Letters")
+        // The floating keyboard leaves the page alone and can be put back.
+        key("Show the tools")
+        key("Floating keyboard")
+        visible("Move the keyboard")
+        visible("q")
+        key("Put the keyboard back")
+        await("keyboard is docked again") { find(product, "Move the keyboard") == null }
+        onMain { editor.fields.getValue("QA plain editor").setText("") }
+        hideKeyboard()
+        println("QA checkpoint: internet is off at first, and the floating keyboard comes and goes")
         // From here on, only what is saved by hand.
         openPage("saved")
         appButton("Keep what I copy")
         leave()
         copy("GC synthetic not kept")
         openPage("saved")
-        appButton("Open saved clipboard")
         appLocate("2 of 50 items")
         leave()
         println("QA checkpoint: copied text arrives in the keyboard, secret text does not, and the switch stops it")
@@ -1026,8 +1071,8 @@ class KeyboardRuntimeTest {
         launch("GC synthetic clipboard beta")
         save()
         appLocate("2 of 50 items")
-        appButton("Move item 2 up")
-        appButton("Item 1 color: Purple")
+        itemButton(2, "Move item 2 up")
+        itemButton(1, "Item 1 color: Purple")
         appButton("Blue")
         assertItem("Item 1 · Blue", "GC synthetic clipboard alpha")
         leave()
@@ -1045,9 +1090,9 @@ class KeyboardRuntimeTest {
         save()
         appLocate("3 of 50 items")
         assertItem("Item 1 · Purple", "GC synthetic clipboard gamma")
-        appButton("Item 1 color: Purple")
+        itemButton(1, "Item 1 color: Purple")
         appButton("Blue")
-        appButton("Move item 2 down")
+        itemButton(2, "Move item 2 down")
         assertItem("Item 1 · Blue", "GC synthetic clipboard gamma")
         assertItem("Item 2 · Purple", "GC synthetic clipboard beta")
         assertItem("Item 3 · Blue", "GC synthetic clipboard alpha")
@@ -1056,7 +1101,7 @@ class KeyboardRuntimeTest {
         appLocate("Move matching items without changing hidden item positions.")
         assertItem("Item 1 · Blue", "GC synthetic clipboard gamma")
         assertItem("Item 2 · Blue", "GC synthetic clipboard alpha")
-        appButton("Move item 2 up")
+        itemButton(2, "Move item 2 up")
         assertItem("Item 1 · Blue", "GC synthetic clipboard alpha")
         assertItem("Item 2 · Blue", "GC synthetic clipboard gamma")
         appButton("Filter: blue")

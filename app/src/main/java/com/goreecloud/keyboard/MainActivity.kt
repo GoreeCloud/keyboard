@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,6 +37,8 @@ import com.goreecloud.keyboard.clipboard.ClipboardStudio
 import com.goreecloud.keyboard.live.TypingData
 import com.goreecloud.keyboard.surface.Glyph
 import com.goreecloud.keyboard.settings.KeyboardSettings
+import com.goreecloud.keyboard.snippets.SnippetRules
+import com.goreecloud.keyboard.snippets.Snippets
 import com.goreecloud.keyboard.typing.DictionaryCatalog
 import com.goreecloud.keyboard.typing.DictionaryPackStudio
 import com.goreecloud.keyboard.typing.DomainDictionary
@@ -57,6 +61,10 @@ class MainActivity : ComponentActivity() {
     private var personal by mutableStateOf<Set<String>?>(null)
     private var status by mutableStateOf("")
     private var confirmClear by mutableStateOf(false)
+    /** The copied item that the keyboard sent along. */
+    private var item: String? = null
+    private var short by mutableStateOf("")
+    private var text by mutableStateOf("")
 
     private fun readWords() {
         if (!hasWindowFocus()) return
@@ -78,6 +86,8 @@ class MainActivity : ComponentActivity() {
 
     private fun close() {
         sample = ""
+        short = ""
+        text = ""
         personal = null
         status = ""
         confirmClear = false
@@ -93,7 +103,18 @@ class MainActivity : ComponentActivity() {
         if (next.personal) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (next == Page.MY_WORDS) readWords()
+        if (next == Page.SAVED) { clipboard.want(item); item = null }
+        if (next != Page.SNIPPETS) item = null
+        takeItem()
         if (next == Page.PRIVACY) analytics = KeyboardAnalytics.ledger(this).snapshot()
+    }
+
+    /** A copied item becomes the text of a new snippet. It can only be read while this page is in front. */
+    private fun takeItem() {
+        val id = item ?: return
+        if (page != Page.SNIPPETS || !hasWindowFocus()) return
+        item = null
+        text = clipboard.text(id)?.take(SnippetRules.MAX_TEXT).orEmpty()
     }
 
     private fun refresh() {
@@ -107,7 +128,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); refresh() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) { refresh(); if (page == Page.MY_WORDS && personal == null) readWords() } else close()
+        if (hasFocus) { refresh(); if (page == Page.MY_WORDS && personal == null) readWords(); if (page == Page.SAVED) clipboard.show(); takeItem() } else close()
     }
 
     /** Another app may open a page by name, such as `saved`. It can only show the page; it cannot change anything. */
@@ -115,7 +136,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        requested(intent)?.let { setup = false; open(it) }
+        requested(intent)?.let { setup = false; item = intent.getStringExtra("item"); open(it) }
     }
 
     private fun openLink(address: String) {
@@ -131,9 +152,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         KeyboardSettings.open(this)
         TypingData.load(this)
+        Snippets.load(this)
+        com.goreecloud.keyboard.online.Online.load(this)
         refresh()
         val asked = requested(intent)
         setup = asked == null && !KeyboardSettings.choices.setupDone
+        item = intent.getStringExtra("item")
         open(asked ?: Page.HOME)
         @Suppress("DEPRECATION")
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown version"
@@ -159,29 +183,36 @@ class MainActivity : ComponentActivity() {
         val back = { open(page.parent ?: Page.HOME) }
         BackHandler(page != Page.HOME, back)
         when (page) {
-            Page.HOME -> HomePage(enabled && selected, ::open) { setup = true }
+            Page.HOME -> HomePage(enabled && selected, ::finish, ::open) { setup = true }
             Page.TYPING -> TypingPage(back, sample) { sample = it }
+            Page.SPELLING -> SpellingPage(back)
+            Page.SWIPE -> SwipePage(back)
             Page.LOOK -> LookPage(back)
+            Page.SIZE -> SizePage(back)
+            Page.TOUCH -> TouchPage(back)
+            Page.TOOLBAR -> ToolbarPage(back)
+            Page.SNIPPETS -> SnippetsPage(back)
             Page.SAVED -> SettingsPage(page.title, back) {
                 SwitchRow(Glyph.SAVED, "Keep what I copy", "Text marked as secret is never kept", KeyboardSettings.choices.history) { on ->
                     KeyboardSettings.change { it.copy(history = on) }
                 }
                 Padded { clipboard.Panel() }
             }
-            Page.WORDS -> WordsPage(back, ::open)
+            Page.WORDS -> WordsPage(this, back, ::open)
             Page.MY_WORDS -> MyWords(back)
             Page.TOPICS -> Topics(back)
             Page.PACKS -> SettingsPage(page.title, back) { Padded { packs.Panel() } }
             Page.LOOKUP -> SettingsPage(page.title, back) { Padded { lookup.Panel() } }
             Page.PRIVACY -> SettingsPage(page.title, back) {
-                PageText("Keyboard has no permission to use the internet, the microphone, your contacts or your files.")
+                PageText("Keyboard goes online only for what you turn on under Internet and AI, and only when you tap. It has no permission to use the microphone, your contacts or your files.")
                 PageText("To suggest, fix and undo words, it looks at a few characters beside the cursor while you type. It never does this in password boxes, and it never stores or logs what you type.")
-                PageText("It keeps what you save yourself: your words, word packs, the last emoji you used and these settings. It also keeps what you copy, for 10 minutes or as long as it is pinned; you can turn that off under Emoji and saved items. Text that an app marks as secret is never kept. Words, copied text and packs are encrypted. Nothing is included in backups.")
+                PageText("It keeps what you save yourself: your words, snippets, word packs, the last emoji you used, your AI address and key, and these settings. It also keeps what you copy, for 10 minutes or as long as it is pinned; you can turn that off under Copied text. Everything personal is encrypted on this phone and left out of backups.")
+                PageText("Private typing, in the tools, keeps nothing and goes online for nothing until you turn it off.")
                 AnalyticsPanel(analytics,
                     onEnabled = { analytics = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
                     onClear = { analytics = KeyboardAnalytics.ledger(this@MainActivity).clear() })
             }
-            Page.AI -> AiPage(back)
+            Page.AI -> OnlinePage(this, back, ::open)
             Page.LABS -> LabsPage(back)
             Page.SUPPORT -> { SupportPage(version, back, ::openLink) }
         }
@@ -231,6 +262,54 @@ class MainActivity : ComponentActivity() {
                     }
                     TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
                 }
+            }
+        }
+    }
+
+    @Composable private fun Field(value: String, hint: String, lines: Boolean = false, modifier: Modifier = Modifier, change: (String) -> Unit) {
+        val colors = LocalKeyboardColors.current
+        Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(colors.raised).padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(hint, Modifier.clearAndSetSemantics { }, colors.soft, fontSize = 16.sp)
+            BasicTextField(value, change, Modifier.fillMaxWidth().semantics { contentDescription = hint }, textStyle = TextStyle(colors.onKey, fontSize = 16.sp, lineHeight = 22.sp),
+                singleLine = !lines, maxLines = if (lines) 8 else 1, cursorBrush = SolidColor(colors.accent),
+                keyboardOptions = KeyboardOptions(capitalization = if (lines) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, autoCorrectEnabled = lines))
+        }
+    }
+
+    @Composable private fun SnippetsPage(back: () -> Unit) = SettingsPage(Page.SNIPPETS.title, back) {
+        val colors = LocalKeyboardColors.current
+        PageText("Type the short letters and then a space, and the whole text takes their place. Delete undoes it. Snippets stay encrypted on this phone. Do not save passwords or codes.")
+        val all = Snippets.all
+        if (all == null) PageText("Your snippets cannot be opened. Nothing was changed.")
+        else {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(short, "Short letters, such as omw", modifier = Modifier.fillMaxWidth()) { short = it.take(12) }
+                Field(text, "The whole text", lines = true, modifier = Modifier.fillMaxWidth()) { text = it.take(SnippetRules.MAX_TEXT) }
+                SoftButton("Save snippet", enabled = short.isNotBlank() && text.isNotBlank()) {
+                    if (hasWindowFocus()) {
+                        val done = Snippets.change(this@MainActivity) { SnippetRules.add(it, short, text) }
+                        status = if (done) "Saved on this phone" else "Not saved. Use 2 to 12 English letters for the short form."
+                        if (done) { short = ""; text = "" }
+                    }
+                }
+            }
+            if (status.isNotEmpty()) PageText(status)
+            if (all.isEmpty()) PageText("No snippets yet.")
+            all.forEach { one ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 18.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { short = one.short; text = one.text }) {
+                        Text(one.short, color = colors.onKey, fontSize = 16.5.sp, fontWeight = FontWeight.Medium)
+                        Text(one.text.replace('\n', ' '), color = colors.soft, fontSize = 14.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, lineHeight = 19.sp)
+                    }
+                    GlyphButton(Glyph.REMOVE, "Remove ${one.short}") { if (hasWindowFocus()) { status = if (Snippets.change(this@MainActivity) { list -> list - one }) "Removed" else "Not removed. Try again." } }
+                }
+            }
+        }
+        if (all == null || all.isNotEmpty()) Padded {
+            if (!confirmClear) TextButton(onClick = { confirmClear = true }) { Text("Delete all snippets") }
+            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SoftButton("Delete them") { confirmClear = false; if (hasWindowFocus()) status = runCatching { Snippets.erase(this@MainActivity); "All snippets deleted" }.getOrDefault("They may not be deleted. Try again.") }
+                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
             }
         }
     }

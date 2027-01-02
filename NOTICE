@@ -24,3 +24,11 @@ Counted from the English sentences of Tatoeba, https://tatoeba.org, written by i
 Licensed under Creative Commons Attribution 2.0 France: https://creativecommons.org/licenses/by/2.0/fr/
 Changes: only counts of neighbouring words were kept, no sentence; names, rare words and unwelcome words were left out,
 and a few everyday messages were added by GoreeCloud. Made by scripts/build_next_words.py.
+
+Word packs: word-packs/es.tsv.gz and word-packs/fr.tsv.gz
+Derived from the Android Open Source Project, platform/packages/inputmethods/LatinIME, dictionaries/es_wordlist.combined.gz and
+fr_wordlist.combined.gz (version 54). Copyright (c) 2008-2014, The Android Open Source Project. Apache License, Version 2.0.
+Changes: filtered, shortened and reformatted by scripts/build_word_packs.py.
+
+Word packs: all others in word-packs/
+Taken from English labels in Wikidata, https://www.wikidata.org, which are in the public domain (CC0 1.0).
