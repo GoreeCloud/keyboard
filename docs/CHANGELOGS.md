@@ -1,5 +1,14 @@
 # Changelogs
 
+## 2027-01-01 — everyday typing (development candidate)
+- Everyday words are no longer replaced. The 2014 word list changed 41 of the 153 words in our new test, so "yup" became "up", "thx" became "the", "pics" became "pick" and "mommy" became "mummy". The build script now adds spoken, family, short and newer words; `EverydayWordsTest` keeps them safe. The list still holds 50,000 words.
+- Punctuation closes up after a tapped suggestion: "tomorrow " and a full stop give "tomorrow.". Only the space that the keyboard added is taken. A colon keeps the space, so that "hello :)" stays as it is.
+- Pressing space right after a tapped suggestion no longer writes a second space. Two quick spaces still make a full stop.
+- A slip is also fixed when `. , ? ! ; :` ends the word, not only a space. Delete brings back what was typed. When text follows the full stop or colon directly, as in a web address, the fix is taken back.
+- The word lists are built once at start instead of twice when the person has no words of their own.
+- Next-word suggestions start switched off. They replaced the row with the emoji button after many words, and the way back to the tools has no approved drawing yet. The switch is under Swiping and typing.
+- The editing toolbar of December 29 is taken out until its drawing is approved. The code stays in the history.
+
 ## 2026-12-29 — live language and editing tools (development candidate)
 - Show and accept native next-word predictions in the existing suggestion strip. The original 40-context English heuristic is not a trained language model.
 - Re-rank existing swipe candidates using a small bounded context bonus; geometry still dominates.

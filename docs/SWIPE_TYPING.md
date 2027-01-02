@@ -17,7 +17,7 @@ offline, and uses no proprietary library.
 
 50,000 US English words with frequencies, from the Android Open Source Project under the Apache License 2.0.
 `scripts/build_english_lexicon.py` rebuilds the file from a source pinned by checksum. Words that the source marks as offensive, and a few that it misses, are left out.
-The source is from 2014, so the script adds a short list of newer everyday words, with estimated frequencies.
+The source is from 2014, so the script adds everyday, family and newer words, with estimated frequencies.
 
 ## Measured
 
@@ -47,6 +47,13 @@ Suggestion clicks bind the displayed strip and active editor generation. The nat
 
 ## Live contextual language candidate
 
-The original bounded phrase table is now displayed after whitespace in eligible English prose. Explicit acceptance inserts the suggested word and a space. The existing swipe decoder admits geometric candidates first; a maximum 0.35 context-score bonus only re-ranks those candidates. Grammar suggestions are limited to eight subject/verb patterns in short initial context, are never automatic, and use existing correction undo after explicit acceptance. Private and no-suggestions fields do not receive prediction/grammar; no context is persisted or transmitted. Prediction and grammar have separate settings. This is a heuristic baseline, not measured parity with Gboard or Samsung.
+When the person turns next words on, the original bounded phrase table is displayed after whitespace in eligible English prose. Explicit acceptance inserts the suggested word and a space. The existing swipe decoder admits geometric candidates first; a maximum 0.35 context-score bonus only re-ranks those candidates. Grammar suggestions are limited to eight subject/verb patterns in short initial context, are never automatic, and use existing correction undo after explicit acceptance. Private and no-suggestions fields do not receive prediction/grammar; no context is persisted or transmitted. Prediction and grammar have separate settings. This is a heuristic baseline, not measured parity with Gboard or Samsung.
 
-The suggestion strip now exposes a toolbar switch. Toolbar controls reuse existing settings and dictionary pages, and native Android editor actions for select-all/copy/cut/paste. Cursor moves and last-correction undo use the existing typing controller. Explicit platform clipboard actions do not create GoreeCloud saved-item history. Expanded toolbar ordering, a full text-editing panel and generalized undo/redo remain open. Physical device and visual acceptance pending.
+The editing toolbar that was part of this candidate is taken out until its drawing is approved.
+
+## January 1, 2027 — punctuation and everyday words
+
+- **Our own space:** a tapped suggestion adds a space. `. , ? !` take its place, and one press of space is absorbed. The controller remembers the exact text it wrote and checks that it is still there. A space that the person typed is never taken.
+- **Fixes before punctuation:** the same rules as before a space: nothing in private, number, address or no-suggestions boxes, no names inside a sentence, no codes or paths. Delete restores the exact text. A letter, digit or slash straight after the full stop or colon restores it too.
+- **Everyday words:** `scripts/build_english_lexicon.py` adds them with estimated frequencies. Short forms such as "pls" are ranked below the level at which a word can replace another one.
+- **Next words** are off at first. Without them, swipe results are not re-ranked by context either.

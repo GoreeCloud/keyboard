@@ -285,17 +285,37 @@ class KeyboardRuntimeTest {
             }
             textEquals(editor, name, phrase)
         }
+        // Next words start switched off, so that they never hide the tools.
+        typePhrase("see you ")
+        visible("Emoji")
+        assertNull("Next words must be off at first", find(product, "Next word: soon"))
+        openPage("typing")
+        appButton("Predict next words")
+        openPage("home")
+        await("first settings page shown") { appNode("Search settings") != null }
+        shell("input keyevent KEYCODE_BACK")
+        await("fixture resumed") { onMain { editor.hasWindowFocus() } }
+        field(editor, name)
         typePhrase("see you ")
         visible("Next word: soon")
         key("Next word: soon")
         textEquals(editor, name, "see you soon ")
+        // Our own space makes room for punctuation.
+        key(".")
+        textEquals(editor, name, "see you soon.")
+        // A slip before punctuation is fixed, and Delete brings it back.
+        typePhrase("teh")
+        key(",")
+        textEquals(editor, name, "the,")
+        key("Delete")
+        textEquals(editor, name, "teh,")
         typePhrase("I is ")
         visible("Grammar suggestion: I am")
         key("Grammar suggestion: I am")
         textEquals(editor, name, "I am ")
         typePhrase("see you ")
         onMain { editor.fields.getValue(name).setText("") }
-        println("QA checkpoint: swiped words, undo, fix, emoji panel, next word and grammar")
+        println("QA checkpoint: swiped words, undo, fix, emoji panel, next word, punctuation and grammar")
     }
     private fun visible(label: String) = await("keyboard label: $label") { find(product, label) != null }
     private fun <T> onMain(block: () -> T): T {

@@ -31,7 +31,8 @@ internal data class KeyboardChoices(
     val setupDone: Boolean = false,
     /** Subjects whose words are added to suggestions and swiping. */
     val topics: Set<DomainDictionary> = emptySet(),
-    val predict: Boolean = true,
+    /** Off until the row above the keys has its approved way back to the tools: next words would hide the emoji button. */
+    val predict: Boolean = false,
     val grammar: Boolean = true,
 ) {
     init { require(height in HEIGHT) }
