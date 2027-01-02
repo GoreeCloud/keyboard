@@ -4,6 +4,7 @@ Development source, not a production release:
 
 - Native Android IME with letters, symbols, number, phone and date layouts, one-shot Shift, Caps Lock by holding or rapidly double-tapping Shift, editor actions and an editor privacy policy.
 - Swipe typing with our own offline word finder, a list of more than 100,000 US English words, and other words to choose from.
+- A language engine of our own for next words, half-typed words, fixes and swipes; autocorrect that knows where the finger landed; joined words taken apart; hyphenated words; well-known names; the GoreeCloud Dictionary; and encrypted learning on the phone with a switch and a delete button.
 - Suggestions, fixes with undo, automatic capitals, full stop on two spaces, cursor and word delete by sliding, held letters.
 - Emoji with search and recents, saved items to paste, one-handed mode, number row, key height, letter size, six styles, four key shapes, twelve colors, floating keyboard, swipe trail and opening animation.
 - First-use setup, and grouped settings with search, GoreeCloud Labs and Support.

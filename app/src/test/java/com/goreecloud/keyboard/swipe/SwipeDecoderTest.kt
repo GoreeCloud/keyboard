@@ -121,7 +121,7 @@ class SwipeDecoderTest {
     }
 
     @Test fun malformedListsAreRefused() {
-        listOf("word", "word\t0", "word\t256", "wo rd\t5", "\t5", "a${"b".repeat(30)}\t5", "").forEach { text ->
+        listOf("word", "word\t0", "word\t256", "wo rd\t5", "\t5", "a${"b".repeat(40)}\t5", "a--b\t5", "-a\t5", "a-\t5", "").forEach { text ->
             assertThrows(IllegalArgumentException::class.java) { SwipeLexicon.read(text.byteInputStream()) }
         }
     }

@@ -19,11 +19,16 @@ Derived from Unicode emoji-test 15.1 and Unicode CLDR 46 annotations.
 Copyright (c) 1991-2024 Unicode, Inc. Unicode License v3: https://www.unicode.org/license.txt
 Changes: selected, merged and reformatted by scripts/build_emoji_list.py. The pictures come from the phone's own font.
 
-Next words: app/src/main/assets/lexicon/en_US_next.tsv
+Language model: app/src/main/assets/lexicon/en_US.lm
 Counted from the English sentences of Tatoeba, https://tatoeba.org, written by its contributors.
 Licensed under Creative Commons Attribution 2.0 France: https://creativecommons.org/licenses/by/2.0/fr/
-Changes: only counts of neighbouring words were kept, no sentence; names, rare words and unwelcome words were left out,
-and a few everyday messages were added by GoreeCloud. Made by scripts/build_next_words.py.
+Changes: only counts of neighbouring words were kept, no sentence; names became one sign, rare words were left out,
+and everyday messages were added by GoreeCloud. Made by scripts/build_language_model.py.
+
+Well-known names: app/src/main/assets/lexicon/known_names.tsv.gz
+Names taken from English labels in Wikidata, https://www.wikidata.org, which are in the public domain (CC0 1.0). Names may be trademarks of
+their owners; they are only there so that they can be typed. Hyphenated words, misspellings and GoreeCloud terms were written by GoreeCloud.
+Made by scripts/build_known_names.py.
 
 Word packs: word-packs/es.tsv.gz and word-packs/fr.tsv.gz
 Derived from the Android Open Source Project, platform/packages/inputmethods/LatinIME, dictionaries/es_wordlist.combined.gz and

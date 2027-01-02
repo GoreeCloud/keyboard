@@ -1,0 +1,290 @@
+# The GoreeCloud Dictionary: names and terms that GoreeCloud's own public repositories already use. One word or phrase per line.
+# Nothing private belongs here: no host names, addresses, people or plans. Private words go into "My words" on the phone.
+GoreeCloud
+GoreeCloud UI
+GoreeCloud Mesh
+GoreeCloud Identity
+GoreeCloud Open Sync
+GoreeCloud AI
+GoreeCloud Android Access
+GoreeCloud Android Toolkit
+GoreeCloud APK Installer
+GoreeCloud App Explorer
+GoreeCloud App Store
+GoreeCloud Backup
+GoreeCloud Bingo
+GoreeCloud Boards
+GoreeCloud Bookmarks
+GoreeCloud Boot
+GoreeCloud Brand Assets
+GoreeCloud Browser
+GoreeCloud Calculator
+GoreeCloud Calendar
+GoreeCloud Clock
+GoreeCloud Codi
+GoreeCloud Commander
+GoreeCloud Compress
+GoreeCloud Contacts
+GoreeCloud Containers
+GoreeCloud Context
+GoreeCloud Database
+GoreeCloud DAV
+GoreeCloud Dev Tools
+GoreeCloud Dialer
+GoreeCloud Dictation
+GoreeCloud Dispatch
+GoreeCloud DNS
+GoreeCloud Drive
+GoreeCloud Dynamic Websites
+GoreeCloud Elevate
+GoreeCloud Family
+GoreeCloud Files
+GoreeCloud Flow
+GoreeCloud Gallery
+GoreeCloud Gateway
+GoreeCloud GIF
+GoreeCloud Git
+GoreeCloud GitHub Access
+GoreeCloud Headless
+GoreeCloud Home
+GoreeCloud Image Editor
+GoreeCloud Inference
+GoreeCloud Keyboard
+GoreeCloud Keyring
+GoreeCloud Labs
+GoreeCloud Launcher
+GoreeCloud Link
+GoreeCloud Locations
+GoreeCloud Mail
+GoreeCloud Maps
+GoreeCloud Media
+GoreeCloud Memos
+GoreeCloud Messages
+GoreeCloud Messenger
+GoreeCloud Mobile Commander
+GoreeCloud Music
+GoreeCloud Native Apps
+GoreeCloud Notebook
+GoreeCloud Notify
+GoreeCloud NVR
+GoreeCloud Overview
+GoreeCloud Paperless
+GoreeCloud Passwordless
+GoreeCloud PDF
+GoreeCloud Photos
+GoreeCloud Relay
+GoreeCloud Review
+GoreeCloud Router OS
+GoreeCloud Search
+GoreeCloud Server OS
+GoreeCloud Server Tools
+GoreeCloud Shade
+GoreeCloud Spaces
+GoreeCloud Speed Test
+GoreeCloud Static Websites
+GoreeCloud Suite
+GoreeCloud Support
+GoreeCloud Sync
+GoreeCloud System Manager
+GoreeCloud Tasks
+GoreeCloud Teams
+GoreeCloud Terminal
+GoreeCloud Tube
+GoreeCloud Vault
+GoreeCloud Viewer
+GoreeCloud VPN
+GoreeCloud Wallet
+GoreeCloud Weather
+GoreeCloud Work
+GoreeMark
+GoreeShield
+Wardveil
+Open Sync
+Codi
+UCLI
+USML
+InteractiveUI
+Home Server
+Lite Browser
+Native Apps
+Brand Assets
+release candidate
+version code
+pull request
+self-hosted
+self-hosting
+first-party
+third-party
+open-source
+local-first
+offline-first
+privacy-first
+owner-local
+read-only
+fail-closed
+rollback
+readback
+changelog
+changelogs
+homelab
+encyclopedia
+ecosystem
+infrastructure
+AdGuard
+AdGuard Home
+NetBird
+WireGuard
+Cloudflare
+OpenCloud
+OpenRouter
+OpenSSH
+Nextcloud
+Keycloak
+Radicale
+Jellyfin
+Immich
+Syncthing
+SearXNG
+Forgejo
+Proxmox
+Podman
+Docker
+Kubernetes
+Grafana
+Prometheus
+PostgreSQL
+MariaDB
+SQLite
+LineageOS
+GrapheneOS
+Gitleaks
+CardDAV
+CalDAV
+OAuth
+OIDC
+SSO
+VPS
+VPN
+DNS
+TLS
+SSH
+API
+APIs
+APK
+APKs
+SDK
+JSON
+YAML
+GiB
+KiB
+Kotlin
+Jetpack Compose
+Gradle
+GitHub
+GitHub Actions
+OnePlus
+passkey
+passkeys
+backup
+backups
+Android
+Linux
+Vaultwarden
+Bitwarden
+KeePass
+Caddy
+Nginx
+Traefik
+Authentik
+Authelia
+Kopia
+Restic
+BorgBackup
+Duplicati
+Meilisearch
+Typesense
+Ollama
+Ventoy
+Frigate
+Termux
+Debian
+Ubuntu
+Fedora
+NixOS
+Alpine
+Navidrome
+Audiobookshelf
+Calibre
+Paperless
+OpenMediaVault
+TrueNAS
+Unraid
+OPNsense
+pfSense
+OpenWrt
+Tailscale
+ZeroTier
+Headscale
+CrowdSec
+Portainer
+Dockge
+Watchtower
+Gitea
+GitLab
+Ansible
+Terraform
+Loki
+Alertmanager
+Zigbee
+Mosquitto
+FastAPI
+Flutter
+TypeScript
+JavaScript
+WebSocket
+WebRTC
+WebAuthn
+CMake
+systemd
+cron
+rsync
+rclone
+Btrfs
+ZFS
+LUKS
+hypervisor
+hypervisors
+kernel
+firmware
+subnet
+subnets
+VLAN
+VLANs
+DHCP
+failover
+allowlist
+allowlists
+denylist
+webhook
+webhooks
+namespace
+repo
+repos
+README
+dropdown
+tooltip
+onboarding
+uninstaller
+launcher
+MCP
+LLM
+LLMs
+GPU
+GPUs
+CPU
+CPUs
+SSD
+SSDs
+NVMe
+HDD
+RAM

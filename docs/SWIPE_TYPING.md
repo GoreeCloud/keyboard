@@ -8,9 +8,9 @@
 the letters passed in order, the length, both ends of the swipe and how common the word is. It is our own code, runs
 offline, and uses no proprietary library.
 
-- **Private:** it is a pure calculation. It keeps, logs and sends nothing, and it never learns.
+- **Private:** it is a pure calculation. It keeps, logs and sends nothing. Learning happens elsewhere, from finished words only.
 - **Never in private or number fields:** the keyboard must not collect a path there at all. Unit tests and the emulator test check this.
-- **Bounded:** at most 200,000 words, 4,096 points and 8 results. An unusable path gives no result.
+- **Bounded:** at most 200,000 words, 4,096 points and 24 results. An unusable path gives no result.
 - **Same path, different words:** "to" and "too", or "swiping" and "sweeping", look identical to a swipe. The more common word is written and the other is offered.
 
 ## Word list
@@ -29,7 +29,7 @@ for a real hand; that needs a test on a phone.**
 
 `TypingController` decides what a key, a swipe or a suggestion writes. `WordHelper` finishes and corrects words.
 
-- **What it reads:** at most 128 characters beside the cursor, for the current key press only. Nothing is stored or logged. In a private box it reads nothing.
+- **What it reads:** at most 128 characters beside the cursor, for the current key press only. The text is never stored or logged; what learning keeps is described below. In a private box it reads nothing.
 - **Before it replaces anything,** it checks that the text is still what it wrote. If not, it changes nothing.
 - **What it leaves alone:** words with a capital inside a sentence, codes, links, addresses, your own words, and boxes that ask for no suggestions.
 - **Undo:** delete takes back the last swiped word, or brings back exactly what was typed before a fix.
@@ -40,40 +40,52 @@ for a real hand; that needs a test on a phone.**
 
 Suggestion clicks bind the displayed strip and active editor generation. The native service rejects old editor/panel callbacks; the controller rechecks displayed choices, selection and cursor context before replacement. Compose touch targets are recreated when their displayed suggestion identity changes. Failed sliding-delete restoration keeps a pending fragment only when bounded editor surroundings are unchanged; ambiguous writes are not replayed. Android editor operations are not guaranteed atomic; device/editor acceptance remains required.
 
-## Headless next-word baseline
-
-`NextWordEngine` is an original, deterministic 40-context English phrase table. It prefers two-word context over one, offers at most three words, abstains on unsupported or unknown context and uses no training corpus or user learning. The controller's headless preview admits only ordinary prose with suggestions enabled, no active selection, no unresolved correction/swipe, and a confirmed end-of-editor cursor. It reads at most 48 preceding characters and one following character, without persistence or network. This is a unit-tested engineering baseline, not a full language model or a live keyboard feature; rendering, committing predictions, corpus qualification and actual accuracy testing require further work and approved design.
-
-
-## Live contextual language candidate
-
-When the person turns next words on, the original bounded phrase table is displayed after whitespace in eligible English prose. Explicit acceptance inserts the suggested word and a space. The existing swipe decoder admits geometric candidates first; the sentence only re-ranks those candidates. Grammar suggestions are never automatic and use existing correction undo after explicit acceptance. Private and no-suggestions fields do not receive prediction/grammar; no context is persisted or transmitted. Prediction and grammar have separate settings. This is a heuristic baseline, not measured parity with Gboard or Samsung.
-
-The editing toolbar that was part of this candidate was taken out. The approved editing panel replaces it.
-
 ## January 1, 2027 — punctuation and everyday words
 
 - **Our own space:** a tapped suggestion adds a space. `. , ? !` take its place, and one press of space is absorbed. The controller remembers the exact text it wrote and checks that it is still there. A space that the person typed is never taken.
 - **Fixes before punctuation:** the same rules as before a space: nothing in private, number, address or no-suggestions boxes, no names inside a sentence, no codes or paths. Delete restores the exact text. A letter, digit or slash straight after the full stop or colon restores it too.
 - **Everyday words:** `scripts/build_english_lexicon.py` adds them with estimated frequencies. Short forms such as "pls" are ranked below the level at which a word can replace another one.
-- **Next words:** `NextWordList` holds counted words for one or two words before the cursor, as one sorted block of bytes. `NextWordEngine` looks only at plain words right before the cursor, never at a word that the 48-character window cut off, and gives nothing after a mark, a link or a number. Without next words, swipe results are not re-ranked by context either.
 - **What the measurement does not show:** Tatoeba's sentences are examples for language learners. Real messages differ, so the real rate on a phone is unknown.
 
 ## Editing panel
 
 `EditPanel` draws the approved panel, and `KeyboardService.edit` does the work. Cursor keys are sent to the text box as key events, with Shift held while selecting. Cut, copy, paste and select all use Android's own editor actions. The keyboard never reads Android's clipboard itself; the text box does, when the person taps Paste. The panel does not exist in private, number and unknown boxes.
 
-## The sentence helps with every word
+## The language engine (January 2, 2027)
 
-`NextWordEngine.fits` turns the counted lists into a weight for each word that often follows. One list serves four uses: next words, half-typed words, fixes and swipes. It can only change the order of words that already fit the letters or the finger's path.
+| Part | What it does |
+| --- | --- |
+| `LanguageModel` | How likely a word is after the two before it. Read-only, one block of bytes. Built by `scripts/build_language_model.py`. |
+| `PhraseBook` | Finishes names of more than one word, and stops where several names part. |
+| `Patterns` | What this person often writes: counts of words, pairs and triples. `Habits` keeps it encrypted. |
+| `Language` | Mixes the three for one place in a text. |
+| `WordHelper` | Finishes words, fixes slips, and takes joined words apart. |
+| `TypingController` | Decides what is written, offered, learned and undone. |
 
-Each weight was chosen on about 6,000 words in sentences that were kept apart. Before and after:
+- **Same measure for all:** the natural logarithm of how likely a word is here, minus a cost for each slip. The costs are in `HelpWeights` and were chosen on places in sentences that the model never saw.
+- **Touches:** the place where a letter was hit is kept until the word ends. A finger between R and T makes both cheap. No place is stored or logged.
+- **What it reads:** at most 96 characters before the cursor, for the current key press.
+- **What it never does by itself:** change a word it knows, write a rare word, an insult or a little-known name, or touch a capital inside a sentence. Those are offered at most.
+- **After words for groups of people nothing is offered,** and unwelcome words can be typed but are never offered from nothing.
 
-| Use | Without the sentence | With it |
-| --- | --- | --- |
-| Right word among two, after 1, 2 and 3 letters | 14%, 17%, 32% | 45%, 43%, 44% |
-| Simulated typing mistake fixed correctly | 84% | 88% |
-| Simulated normal swipe right at once | 92.4% | 93.7% |
-| Simulated sloppy swipe right at once | 81.7% | 84.9% |
+### Learning
 
-Larger weights measured slightly better still. They were not used, because real messages differ from these sentences. Everything here is simulated; a real hand can do better or worse.
+Only in ordinary text boxes that ask for suggestions, and never in password or private boxes, addresses, or during private typing. A word counts when the next one comes, so that taking it back also takes back the counting. At most 3,000 words, 7,000 pairs and 7,000 triples. When it is full, all counts are halved, and what was written once is forgotten. A word that the lists do not know must be written three times before it counts as one. The switch and the delete button are under Suggestions and next words.
+
+### Measured
+
+Places in sentences of Tatoeba that were kept apart, with simulated fingers:
+
+| What | Result |
+| --- | --- |
+| The next word is among the three offered | 39% (the counted list before: 33%) |
+| The right word is among the two offered after 1, 2 and 3 letters | 56%, 68%, 81% (before: 45%, 43%, 44% on a similar sample) |
+| A word typed with a careless thumb, made wrong by it: fixed by itself | 78%, and the right word is offered for another 10% |
+| The same, changed into another word | 2.4% |
+| A spelling slip in a word of four letters or more: fixed by itself | 82%, offered 14%, changed wrongly 2.7% |
+| Two joined words: taken apart by themselves | 76%, offered 10%, changed wrongly 2.1% |
+| Right words that were changed | 0.3%, mostly rare first names |
+| Normal swipes right at once, without and with the sentence | 91%, 95% |
+| Sloppy swipes right at once, without and with the sentence | 78%, 90% |
+
+The sentences are examples for language learners, so real messages differ. The everyday messages in `scripts/words/messages.txt` pull the model towards them.

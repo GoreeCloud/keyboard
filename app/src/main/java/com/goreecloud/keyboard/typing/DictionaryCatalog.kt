@@ -15,11 +15,11 @@ internal enum class DomainDictionary(val label: String, val seed: String) {
 }
 
 internal object DictionaryCatalog {
-    const val MAX_PERSONAL = 500
+    const val MAX_PERSONAL = 2_000
     fun normalize(word: String): String? = word.trim().takeIf {
         it.length in 1..SuggestionEngine.MAX_TOKEN && it.all { c -> c in 'a'..'z' || c in 'A'..'Z' }
     }?.lowercase(Locale.ROOT)
-    private val OWN = Regex("[A-Za-z]+(?:'[A-Za-z]+)*")
+    private val OWN = Regex("[A-Za-z]+(?:['-][A-Za-z]+)*")
     /** A word of the person's own keeps its capitals: "GoreeCloud" stays "GoreeCloud". */
     fun own(word: String): String? = word.trim().replace('\u2019', '\'').takeIf { it.length in 1..SuggestionEngine.MAX_TOKEN && OWN.matches(it) }
     fun words(domains: Set<DomainDictionary>, personal: Set<String>): List<String> {
@@ -27,6 +27,12 @@ internal object DictionaryCatalog {
         // Keep exact words protected from fuzzy correction; use curated priority for prefixes.
         return (personal.mapNotNull(::normalize).sorted() + EnglishLexicon.words + DomainDictionary.entries.filter { it in domains }
             .flatMap { it.words }).distinct().also { require(it.size <= SuggestionEngine.MAX_WORDS) }
+    }
+    /** One word, or a pasted list of them. Null when nothing in it is a word, or when it is too much. */
+    fun addAll(current: Set<String>, text: String): Set<String>? {
+        val words = text.split(Regex("[\\s,;]+")).filter { it.isNotEmpty() }.map { own(it) ?: return null }
+        if (words.isEmpty()) return null
+        return (current + words).takeIf { it.size <= MAX_PERSONAL }
     }
     fun add(current: Set<String>, word: String): Set<String>? {
         val written = own(word) ?: return null

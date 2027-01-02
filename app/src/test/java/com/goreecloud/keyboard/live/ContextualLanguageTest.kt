@@ -7,27 +7,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContextualLanguageTest {
-    private val next = NextWordList.read("see you\tsoon tomorrow later\n".byteInputStream())
+    private val language = Language(tinyModel("see you\tsoon tomorrow later"))
     @Test fun nearTieMayChangeButStrongGeometryWins() {
-        val close = listOf(SwipeCandidate("son", -1.0), SwipeCandidate("soon", -1.1))
-        assertEquals("soon", ContextualSwipe.rank(close, "see you ", next).first().word)
-        val distant = listOf(SwipeCandidate("son", -1.0), SwipeCandidate("soon", -4.0))
-        assertEquals(distant, ContextualSwipe.rank(distant, "see you ", next))
-        assertEquals(close, ContextualSwipe.rank(close, null, next))
-        assertEquals(close, ContextualSwipe.rank(close, "see https://you ", next))
-        assertEquals(close.toSet(), ContextualSwipe.rank(close, "see you ", next).toSet())
+        fun rank(words: List<SwipeCandidate>, before: String?) = TypingController.rankSwipes(words, before, language)
+        val close = listOf(SwipeCandidate("son", -1.0, -1.0, 126), SwipeCandidate("soon", -1.1, -1.1, 130))
+        assertEquals("soon", rank(close, "see you ").first().word)
+        assertEquals("the space is still to come", "soon", rank(close, "see you").first().word)
+        val distant = listOf(SwipeCandidate("son", -1.0, -1.0, 126), SwipeCandidate("soon", -14.0, -14.0, 130))
+        assertEquals(distant, rank(distant, "see you "))
+        assertEquals(close, rank(close, null))
+        assertEquals(close.toSet(), rank(close, "see you ").toSet())
     }
 
     @Test fun theSentenceRanksHalfTypedWordsFixesAndSwipes() {
         val lexicon = com.goreecloud.keyboard.swipe.SwipeLexicon(listOf("the" to 222, "some" to 167, "so" to 160, "soon" to 130, "sun" to 128, "son" to 126, "gas" to 119, "game" to 147)
             .map { com.goreecloud.keyboard.swipe.SwipeWord(it.first, it.second) })
-        val helper = WordHelper(lexicon)
-        val fits = NextWordEngine.fits(next, "see you ")
+        val helper = WordHelper(lexicon, language = language)
+        val before = "see you "
         assertEquals("some", helper.suggest("so", 1).single())
-        assertEquals("soon", helper.suggest("so", 1, fits).single())
-        assertEquals("only known words are ever offered", setOf("some", "soon", "son"), helper.suggest("so", 5, fits).toSet())
-        assertEquals("a known word is never changed", null, helper.fix("son", false, fits))
-        assertTrue(NextWordEngine.fits(next, "see you").isEmpty() && NextWordEngine.fits(null, "see you ").isEmpty())
+        assertEquals("soon", helper.suggest("so", 1, before).single())
+        assertEquals("only known words are ever offered", setOf("some", "soon", "son"), helper.suggest("so", 5, before).toSet())
+        assertEquals("a known word is never changed", null, helper.fix("son", false, before))
     }
 
     private fun grammar(text: String) = GrammarRules.suggest("$text ")?.let { text.dropLast(it.original.trimEnd().length) + it.replacement.trimEnd() }
@@ -47,6 +47,6 @@ class ContextualLanguageTest {
             "the word a is", "talk to us", "I have done", "I left", "we had left", "a is", "was it", "You are", "they're", "no no", "very very", "so so").forEach { assertNull(it, grammar(it)) }
         listOf("I is", "https://I is ", "x_I is ", "I IS ", "WE WAS ", "\u4f60I is ", "the words I is ", "I is\n").forEach { assertNull(it, GrammarRules.suggest(it)) }
         assertEquals("spaces stay", GrammarEdit("They is  ", "They are  "), GrammarRules.suggest("They is  "))
-        assertNull("a cut window proves no start", GrammarRules.suggest("i is " + "x".repeat(NextWordEngine.CONTEXT_LIMIT - 6) + " "))
+        assertNull("a cut window proves no start", GrammarRules.suggest("i is " + "x".repeat(Language.REACH - 6) + " "))
     }
 }

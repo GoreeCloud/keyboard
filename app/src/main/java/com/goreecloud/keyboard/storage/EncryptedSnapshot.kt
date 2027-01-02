@@ -20,7 +20,8 @@ internal class EncryptedSnapshot(context: Context, scope: Scope) {
         DICTIONARY("personal-words-v1.bin", "goreecloud.keyboard.personal.words.v1", "GoreeCloud Keyboard Personal Words v1"),
         PACKS("dictionary-packs-v1.bin", "goreecloud.keyboard.dictionary.packs.v1", "GoreeCloud Keyboard Dictionary Packs v1"),
         SNIPPETS("snippets-v1.bin", "goreecloud.keyboard.snippets.v1", "GoreeCloud Keyboard Snippets v1"),
-        ONLINE("online-access-v1.bin", "goreecloud.keyboard.online.access.v1", "GoreeCloud Keyboard Online Access v1")
+        ONLINE("online-access-v1.bin", "goreecloud.keyboard.online.access.v1", "GoreeCloud Keyboard Online Access v1"),
+        PATTERNS("writing-habits-v1.bin", "goreecloud.keyboard.writing.habits.v1", "GoreeCloud Keyboard Writing Habits v1")
     }
     private val file = AtomicFile(File(context.noBackupFilesDir, scope.fileName))
     private val alias = scope.alias

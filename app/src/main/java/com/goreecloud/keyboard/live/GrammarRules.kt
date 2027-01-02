@@ -65,13 +65,13 @@ internal object GrammarRules {
 
     fun suggest(before: String): GrammarEdit? {
         // A window that begins in the middle of a sentence is no proof of a start, and it can cut a word.
-        if (before.isEmpty() || before.length > NextWordEngine.CONTEXT_LIMIT || before.last() != ' ') return null
+        if (before.isEmpty() || before.length > Language.REACH || before.last() != ' ') return null
         val text = before.replace('’', '\'')
         val spaces = text.takeLastWhile { it == ' ' }
         for (rule in rules) {
             val match = rule.pattern.find(text) ?: continue
             val first = match.groups[1] ?: continue
-            if (before.length == NextWordEngine.CONTEXT_LIMIT && first.range.first == 0) continue
+            if (before.length == Language.REACH && first.range.first == 0) continue
             // Not inside an address or a code: what comes right before must be a space, a mark or nothing.
             if (first.range.first > 0 && text[first.range.first - 1].let { it.isLetterOrDigit() || it in "@/_-'" }) continue
             val fixed = rule.fix(match) ?: continue
