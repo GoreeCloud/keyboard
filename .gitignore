@@ -1,0 +1,15 @@
+/.gradle/
+/.kotlin/
+/local.properties
+**/build/
+*.iml
+.idea/
+*.jks
+*.keystore
+
+.foundation-build.log
+.wrapper-build.log
+.foundation-build.exit
+__pycache__/
+.runtime-build.log
+.runtime-build.exit

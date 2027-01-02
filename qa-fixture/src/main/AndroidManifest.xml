@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Test-only standalone synthetic editor. Never ship this module in the product. -->
+    <application android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:label="Keyboard QA fixture" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".QaEditorActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"/>
+        <!-- Synthetic browser stand-in: receives the confirmed lookup, has no network permission. -->
+        <activity android:name=".QaReferenceActivity" android:exported="true"
+            android:label="QA reference receiver">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="http"/>
+                <data android:scheme="https"/>
+            </intent-filter>
+        </activity>
+        <!-- Synthetic documents for the real system picker. Only the system may query it. -->
+        <provider android:name=".QaDocumentsProvider" android:exported="true"
+            android:authorities="com.goreecloud.keyboard.qa.documents"
+            android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER"/>
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>
