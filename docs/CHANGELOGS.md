@@ -1,5 +1,8 @@
 # Changelogs
 
+## 2027-01-02 — explicit paste in a private editor (development candidate)
+- When a private text editor explicitly advertises the paste capability, offer Paste while keeping suggestions, learning, and saved items disabled. It sends Android’s paste action only; Keyboard never reads the clipboard for this action. Ordinary password fields remain unchanged. Qualification pending.
+
 ## 2027-01-01 — everyday typing (development candidate)
 - Everyday words are no longer replaced. The 2014 word list changed 41 of the 153 words in our new test, so "yup" became "up", "thx" became "the", "pics" became "pick" and "mommy" became "mummy". The build script now adds spoken, family, short and newer words; `EverydayWordsTest` keeps them safe. The list still holds 50,000 words.
 - Punctuation closes up after a tapped suggestion: "tomorrow " and a full stop give "tomorrow.". Only the space that the keyboard added is taken. A colon keeps the space, so that "hello :)" stays as it is.

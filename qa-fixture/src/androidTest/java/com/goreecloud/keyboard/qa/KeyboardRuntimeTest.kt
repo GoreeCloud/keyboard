@@ -1111,6 +1111,7 @@ class KeyboardRuntimeTest {
             swipe("hello")
             statusEquals(editor, "QA password length: 1")
             assertNull("Private box must not offer emoji or saved items", find(product, "Saved items"))
+            assertNull("Password editor without opt-in must not offer paste", find(product, "Paste"))
             key("Delete")
             statusEquals(editor, "QA password length: 0")
 
@@ -1124,6 +1125,21 @@ class KeyboardRuntimeTest {
             visible(PRIVATE_BOX)
             key("z")
             textEquals(editor, "QA no-learning editor", "z")
+            assertNull("Private editor must opt in to paste", find(product, "Paste"))
+            hideKeyboard()
+            onMain {
+                val target = editor.fields.getValue("QA no-learning editor")
+                target.privateImeOptions = "com.goreecloud.keyboard.EXPLICIT_PASTE_V1"
+                target.setText("")
+                target.clearFocus()
+            }
+            field(editor, "QA no-learning editor")
+            visible(PRIVATE_BOX)
+            onMain { editor.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("synthetic", "paste-proof")) }
+            key("Paste")
+            textEquals(editor, "QA no-learning editor", "paste-proof")
+            assertNull("Opt-in must not expose clipboard history", find(product, "Saved items"))
+            onMain { editor.getSystemService(android.content.ClipboardManager::class.java).clearPrimaryClip() }
             hideKeyboard()
 
             // Explicit debug-only experiment in the marked synthetic editor.

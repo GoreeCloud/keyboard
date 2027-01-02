@@ -103,6 +103,7 @@ internal interface KeyboardHandler {
     fun choose(index: Int, generation: Long, expected: Strip)
     fun panel(panel: Panel)
     fun emoji(text: String)
+    fun pasteCurrent(generation: Long)
     fun paste(clip: PanelClip)
     fun settings()
     fun switchKeyboard()
@@ -402,6 +403,7 @@ private fun actionGlyph(label: String): Glyph = when (label) {
                     Glyph(Glyph.LOCK, colors.soft, size = 20.dp)
                     FixedText("Private box. Nothing is suggested or kept.", 14.dp, colors.soft)
                 }
+                if (policy.explicitPaste) Tool(Glyph.SAVED, "Paste", false, Modifier.width(56.dp)) { handler.pasteCurrent(screen.session.generation) }
                 if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
             }
             screen.panel == Panel.EMOJI_SEARCH -> EmojiSearchRow(screen, handler)
