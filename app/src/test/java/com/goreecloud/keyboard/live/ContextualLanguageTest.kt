@@ -6,14 +6,15 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ContextualLanguageTest {
+    private val next = NextWordList.read("see you\tsoon tomorrow later\n".byteInputStream())
     @Test fun nearTieMayChangeButStrongGeometryWins() {
         val close = listOf(SwipeCandidate("son", -1.0), SwipeCandidate("soon", -1.1))
-        assertEquals("soon", ContextualSwipe.rank(close, "see you ").first().word)
+        assertEquals("soon", ContextualSwipe.rank(close, "see you ", next).first().word)
         val distant = listOf(SwipeCandidate("son", -1.0), SwipeCandidate("soon", -2.0))
-        assertEquals(distant, ContextualSwipe.rank(distant, "see you "))
-        assertEquals(close, ContextualSwipe.rank(close, null))
-        assertEquals(close, ContextualSwipe.rank(close, "https://see you "))
-        assertEquals(close.toSet(), ContextualSwipe.rank(close, "see you ").toSet())
+        assertEquals(distant, ContextualSwipe.rank(distant, "see you ", next))
+        assertEquals(close, ContextualSwipe.rank(close, null, next))
+        assertEquals(close, ContextualSwipe.rank(close, "see https://you ", next))
+        assertEquals(close.toSet(), ContextualSwipe.rank(close, "see you ", next).toSet())
     }
 
     @Test fun grammarIsConservativeAndPreservesSpace() {

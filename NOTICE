@@ -18,3 +18,9 @@ Emoji names and search words: app/src/main/assets/emoji/en.tsv
 Derived from Unicode emoji-test 15.1 and Unicode CLDR 46 annotations.
 Copyright (c) 1991-2024 Unicode, Inc. Unicode License v3: https://www.unicode.org/license.txt
 Changes: selected, merged and reformatted by scripts/build_emoji_list.py. The pictures come from the phone's own font.
+
+Next words: app/src/main/assets/lexicon/en_US_next.tsv
+Counted from the English sentences of Tatoeba, https://tatoeba.org, written by its contributors.
+Licensed under Creative Commons Attribution 2.0 France: https://creativecommons.org/licenses/by/2.0/fr/
+Changes: only counts of neighbouring words were kept, no sentence; names, rare words and unwelcome words were left out,
+and a few everyday messages were added by GoreeCloud. Made by scripts/build_next_words.py.

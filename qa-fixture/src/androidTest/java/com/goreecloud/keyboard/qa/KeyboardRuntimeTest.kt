@@ -285,18 +285,14 @@ class KeyboardRuntimeTest {
             }
             textEquals(editor, name, phrase)
         }
-        // Next words start switched off, so that they never hide the tools.
         typePhrase("see you ")
+        visible("Next word: soon")
+        // The approved switch leads to the tools and back. Neither hides the other for good.
+        assertNull("The words take the place of the tools", find(product, "Emoji"))
+        key("Show the tools")
         visible("Emoji")
-        assertNull("Next words must be off at first", find(product, "Next word: soon"))
-        openPage("typing")
-        appButton("Predict next words")
-        openPage("home")
-        await("first settings page shown") { appNode("Search settings") != null }
-        shell("input keyevent KEYCODE_BACK")
-        await("fixture resumed") { onMain { editor.hasWindowFocus() } }
-        field(editor, name)
-        typePhrase("see you ")
+        assertNull("The tools take the place of the words", find(product, "Next word: soon"))
+        key("Show the words")
         visible("Next word: soon")
         key("Next word: soon")
         textEquals(editor, name, "see you soon ")
@@ -316,6 +312,55 @@ class KeyboardRuntimeTest {
         typePhrase("see you ")
         onMain { editor.fields.getValue(name).setText("") }
         println("QA checkpoint: swiped words, undo, fix, emoji panel, next word, punctuation and grammar")
+        editingScenario(editor, name, ::typePhrase)
+    }
+
+    /** Every control of the approved editing panel, in a text box of Android itself. */
+    private fun editingScenario(editor: QaEditorActivity, name: String, typePhrase: (String) -> Unit) {
+        fun selected(from: Int, to: Int) = await("selection $from to $to") { onMain {
+            editor.fields.getValue(name).let { minOf(it.selectionStart, it.selectionEnd) == from && maxOf(it.selectionStart, it.selectionEnd) == to }
+        } }
+        typePhrase("see you ")
+        key("Show the tools")
+        key("Edit")
+        visible("Select with the arrows")
+        assertNull("The panel takes the place of the letters", find(product, "q"))
+        selected(8, 8)
+        key("Right"); selected(8, 8)
+        key("Left"); selected(7, 7)
+        key("One word left"); selected(4, 4)
+        key("Start of the line"); selected(0, 0)
+        // At the edge the cursor stays, and the text box keeps the focus.
+        key("Left"); key("Up"); selected(0, 0)
+        assertTrue("Arrows must not leave the text box", onMain { editor.fields.getValue(name).hasFocus() })
+        key("One word right"); selected(3, 3)
+        key("End of the line"); selected(8, 8)
+        key("Left")
+        // Without a selection there is nothing to cut.
+        await("Cut and Copy are off without a selection") { find(product, "Cut")?.isEnabled == false && find(product, "Copy")?.isEnabled == false }
+        key("Select with the arrows")
+        key("One word left"); selected(4, 7)
+        key("Cut")
+        textEquals(editor, name, "see  ")
+        key("Paste")
+        textEquals(editor, name, "see you ")
+        key("Undo")
+        textEquals(editor, name, "see  ")
+        key("Paste")
+        textEquals(editor, name, "see you ")
+        key("Select with the arrows")
+        key("Left"); key("Left"); selected(5, 7)
+        key("Copy"); selected(5, 7)
+        key("Delete")
+        textEquals(editor, name, "see y ")
+        key("Paste")
+        textEquals(editor, name, "see you ")
+        key("Select all"); selected(0, 8)
+        key("Delete")
+        textEquals(editor, name, "")
+        key("Letters")
+        visible("q")
+        println("QA checkpoint: tools switch and every control of the editing panel")
     }
     private fun visible(label: String) = await("keyboard label: $label") { find(product, label) != null }
     private fun <T> onMain(block: () -> T): T {

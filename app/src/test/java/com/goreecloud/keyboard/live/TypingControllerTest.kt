@@ -34,10 +34,11 @@ class TypingControllerTest {
 
     private val lexicon = SwipeLexicon(listOf("the" to 222, "I" to 196, "to" to 190, "don't" to 185, "at" to 180, "too" to 170, "hello" to 150,
         "help" to 149, "English" to 144, "dinner" to 120, "tomorrow" to 120, "tom" to 100).map { SwipeWord(it.first, it.second) })
+    private val next = NextWordList.read(NEXT.byteInputStream())
     private val everything = TypingRules(swipe = true, suggest = true, fix = true, prose = true, readsNearby = true)
 
     private fun controller(editor: FakeEditor, rules: TypingRules = everything) = TypingController { editor }.apply {
-        words = WordHelper(lexicon); decoder = SwipeDecoder(lexicon, SwipeLayout.qwerty()); start(rules)
+        words = WordHelper(lexicon); nextWords = next; decoder = SwipeDecoder(lexicon, SwipeLayout.qwerty()); start(rules)
     }
     private fun path(word: String): List<SwipePoint> {
         val centers = SwipeLayout.qwerty().centers
@@ -425,5 +426,10 @@ class TypingControllerTest {
         mapOf("say hello" to "hello", "don't" to "don't", "a1b" to "", "x@home" to "", "(yes" to "yes", "naïve" to "", "" to "", "end " to "")
             .forEach { (text, word) -> assertEquals(text, word, TypingController.wordAtEnd(text)) }
         assertTrue(TypingController.sentenceStart("Done. ")); assertTrue(TypingController.sentenceStart("a\n")); assertFalse(TypingController.sentenceStart("and "))
+    }
+
+    private companion object {
+        const val NEXT = "good\tmorning night luck\nhow are\tyou things\ni am\tgoing ready sorry\nlet me\tknow check see\n" +
+            "see\tyou the if\nsee you\tsoon tomorrow later\nthank you\tfor so again\n"
     }
 }
