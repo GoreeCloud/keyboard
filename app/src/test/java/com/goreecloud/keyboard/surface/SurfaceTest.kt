@@ -108,10 +108,39 @@ class SurfaceTest {
         assertTrue(tracker.trail.isEmpty())
     }
 
+    @Test fun twoQuickShiftTapsLockAndAThirdTapIsOrdinary() {
+        down(KeyGrid.SHIFT); tracker.up(1000L)
+        down(KeyGrid.SHIFT); tracker.up(1250L)
+        down(KeyGrid.SHIFT); tracker.up(1300L)
+        assertEquals(listOf("tap shift", "caps", "tap shift"), log)
+    }
+
+    @Test fun slowInterveningCancelledAndDisabledShiftTapsDoNotLock() {
+        down(KeyGrid.SHIFT); tracker.up(1000L)
+        down(KeyGrid.SHIFT); tracker.up(1301L)
+        down("a"); tracker.up(1350L)
+        down(KeyGrid.SHIFT); tracker.up(1400L)
+        tracker.cancel()
+        down(KeyGrid.SHIFT); tracker.up(1450L)
+        tracker.doubleTapShiftAllowed = false
+        down(KeyGrid.SHIFT); tracker.up(1500L)
+        tracker.doubleTapShiftAllowed = true
+        down(KeyGrid.SHIFT); tracker.up(1550L)
+        assertEquals(listOf("tap shift", "tap shift", "tap a", "tap shift", "tap shift", "tap shift", "tap shift"), log)
+    }
+
+    @Test fun holdShiftDoesNotArmADoubleTap() {
+        down(KeyGrid.SHIFT); tracker.up(1000L)
+        down(KeyGrid.SHIFT); tracker.longPress(); tracker.up(1500L)
+        down(KeyGrid.SHIFT); tracker.up(1550L)
+        assertEquals(listOf("tap shift", "caps", "tap shift"), log)
+    }
+
     @Test fun choicesSurviveSavingAndDamageFallsBack() {
         val chosen = KeyboardChoices(swipe = false, numberRow = true, accent = Accent.IRIS, look = Look.DARK, hand = Hand.LEFT, height = 115, setupDone = true, topics = setOf(com.goreecloud.keyboard.typing.DomainDictionary.HOMELAB))
         assertEquals(chosen, KeyboardSettings.read(KeyboardSettings.write(chosen)))
         assertEquals(KeyboardChoices(), KeyboardSettings.read(mapOf("height" to 900, "accent" to "PINK", "swipe" to "yes", "look" to 3)))
         assertEquals(KeyboardChoices(), KeyboardSettings.read(emptyMap<String, Any>()))
+        assertFalse("next words start switched off", KeyboardChoices().predict)
     }
 }

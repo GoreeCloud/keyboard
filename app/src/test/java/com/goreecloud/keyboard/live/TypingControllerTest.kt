@@ -16,11 +16,14 @@ class TypingControllerTest {
         var selection = false
         var reads = 0
         var broken = false
+        var refuseCommit = false
+        var partialCommit = false
         override fun before(count: Int): String? { reads++; return if (broken) null else text.substring(maxOf(0, cursor - count), cursor) }
         override fun after(count: Int): String? { reads++; return if (broken) null else text.substring(cursor, minOf(text.length, cursor + count)) }
         override fun hasSelection() = selection
         override fun commit(text: String): Boolean {
-            this.text = this.text.substring(0, cursor) + text + this.text.substring(cursor); cursor += text.length; return true
+            if (refuseCommit) return false
+            this.text = this.text.substring(0, cursor) + text + this.text.substring(cursor); cursor += text.length; return !partialCommit
         }
         override fun replaceBefore(count: Int, text: String): Boolean {
             if (count > cursor) return false
@@ -197,6 +200,219 @@ class TypingControllerTest {
         assertEquals("teh hello", editor.text)
         assertFalse(typing.undo())
         assertFalse(typing.deleteOne())
+    }
+
+    @Test fun staleSuggestionCannotReplaceNewlyTypedText() {
+        val editor = FakeEditor("tom")
+        val typing = controller(editor)
+        typing.refresh()
+        val shown = typing.strip
+        val index = shown.chips.indexOfFirst { it?.text == "tomorrow" }
+        assertTrue(index >= 0)
+        typing.character("a")
+        assertFalse(typing.choose(index, shown))
+        assertEquals("toma", editor.text)
+    }
+
+    @Test fun unreportedEditorMutationAndSelectionBlockSuggestion() {
+        val editor = FakeEditor("tom")
+        val typing = controller(editor)
+        typing.refresh()
+        val shown = typing.strip
+        val index = shown.chips.indexOfFirst { it?.text == "tomorrow" }
+        editor.text = "tomorrow"; editor.cursor = 3
+        assertFalse(typing.choose(index, shown))
+        assertEquals("tomorrow", editor.text)
+        editor.text = "tom"; editor.cursor = 3; typing.refresh()
+        editor.selection = true
+        assertFalse(typing.choose(index))
+        assertEquals("tom", editor.text)
+    }
+
+    @Test fun rejectedWordRestoreDoesNotLoseThePendingFragment() {
+        val editor = FakeEditor("one two")
+        val typing = controller(editor)
+        typing.deleteWords(1)
+        editor.refuseCommit = true
+        typing.deleteWords(0)
+        assertEquals("one ", editor.text)
+        editor.refuseCommit = false
+        typing.deleteWords(0)
+        assertEquals("one two", editor.text)
+    }
+
+    @Test fun ambiguousWordRestoreIsNotReplayed() {
+        val editor = FakeEditor("one two")
+        val typing = controller(editor)
+        typing.deleteWords(1)
+        editor.partialCommit = true
+        typing.deleteWords(0)
+        assertEquals("one two", editor.text)
+        editor.partialCommit = false
+        typing.deleteWords(0)
+        assertEquals("one two", editor.text)
+    }
+
+    @Test fun nextWordPreviewIsGatedAndDoesNotEdit() {
+        val editor = FakeEditor("see you ")
+        val typing = controller(editor, everything.copy(predict = true))
+        assertEquals(listOf("soon", "tomorrow", "later"), typing.nextWordPreview())
+        assertEquals("see you ", editor.text)
+        assertTrue(typing.strip.chips.isEmpty())
+        editor.selection = true
+        assertTrue(typing.nextWordPreview().isEmpty())
+        editor.selection = false
+        editor.text = "see you now"; editor.cursor = 8
+        assertTrue(typing.nextWordPreview().isEmpty())
+        editor.broken = true
+        assertTrue(typing.nextWordPreview().isEmpty())
+        editor.broken = false
+        editor.reads = 0
+        typing.start(TypingRules())
+        assertTrue(typing.nextWordPreview().isEmpty())
+        assertEquals(0, editor.reads)
+        typing.start(TypingRules(readsNearby = true, prose = true))
+        assertTrue(typing.nextWordPreview().isEmpty())
+        assertEquals(0, editor.reads)
+    }
+
+    @Test fun livePredictionCommitsOnlyTheChosenWord() {
+        val editor = FakeEditor("see you")
+        val typing = controller(editor, everything.copy(predict = true))
+        typing.space(1000)
+        assertEquals(listOf("soon", "tomorrow", "later"), typing.strip.chips.map { it?.text })
+        val shown = typing.strip
+        assertTrue(typing.choose(0, shown))
+        assertEquals("see you soon ", editor.text)
+        assertFalse(typing.choose(0, shown))
+        assertEquals("see you soon ", editor.text)
+    }
+
+    @Test fun grammarRequiresExplicitSelectionAndRevalidates() {
+        val editor = FakeEditor("I is ")
+        val typing = controller(editor, everything.copy(grammar = true))
+        typing.refresh()
+        assertEquals("I is ", editor.text)
+        assertEquals(ChipKind.GRAMMAR, typing.strip.chips.first()?.kind)
+        val shown = typing.strip
+        editor.text = "He are "; editor.cursor = editor.text.length
+        assertFalse(typing.choose(0, shown))
+        assertEquals("He are ", editor.text)
+        typing.refresh()
+        assertTrue(typing.choose(0))
+        assertEquals("He is ", editor.text)
+        assertTrue(typing.undo())
+        assertEquals("He are ", editor.text)
+    }
+
+    @Test fun grammarAndPredictionsNeverReadPrivateText() {
+        val editor = FakeEditor("I is ")
+        val typing = controller(editor, TypingRules())
+        editor.reads = 0
+        typing.refresh()
+        assertTrue(typing.strip.chips.isEmpty())
+        assertFalse(typing.choose(0))
+        assertEquals(0, editor.reads)
+    }
+
+    private fun chosen(text: String, word: String): Pair<FakeEditor, TypingController> {
+        val editor = FakeEditor(text)
+        val typing = controller(editor)
+        typing.edited()
+        assertTrue(typing.choose(typing.strip.chips.indexOfFirst { it?.text == word }))
+        return editor to typing
+    }
+
+    @Test fun punctuationTakesThePlaceOfTheSpaceAfterASuggestion() {
+        listOf(".", ",", "?", "!").forEach { mark ->
+            val (editor, typing) = chosen("tomor", "tomorrow")
+            assertEquals("tomorrow ", editor.text)
+            assertTrue(typing.character(mark))
+            assertEquals("tomorrow$mark", editor.text)
+            typing.character(mark)
+            assertEquals("only our own space is taken", "tomorrow$mark$mark", editor.text)
+        }
+        val (editor, typing) = chosen("tomor", "tomorrow")
+        typing.type(":)")
+        assertEquals("tomorrow :)", editor.text)
+    }
+
+    @Test fun aSpaceTypedByThePersonStays() {
+        val editor = FakeEditor()
+        val typing = controller(editor)
+        typing.type("hello ")
+        typing.character(".")
+        assertEquals("hello .", editor.text)
+    }
+
+    @Test fun theSpaceAfterASuggestionIsNotDoubledAndStillMakesAFullStop() {
+        val (editor, typing) = chosen("tomor", "tomorrow")
+        typing.space(1_000)
+        assertEquals("tomorrow ", editor.text)
+        typing.space(1_200)
+        assertEquals("tomorrow. ", editor.text)
+        val (second, later) = chosen("tomor", "tomorrow")
+        later.space(1_000)
+        later.space(5_000)
+        assertEquals("a slow second space is an ordinary one", "tomorrow  ", second.text)
+    }
+
+    @Test fun aMovedCursorOrSelectionLeavesTheSuggestedSpaceAlone() {
+        val (editor, typing) = chosen("tomor", "tomorrow")
+        editor.cursor = 3
+        typing.selectionChanged()
+        editor.cursor = editor.text.length
+        typing.selectionChanged()
+        typing.character(".")
+        assertEquals("tomorrow .", editor.text)
+        val (other, selecting) = chosen("tomor", "tomorrow")
+        other.selection = true
+        selecting.space(0)
+        assertEquals("tomorrow  ", other.text)
+    }
+
+    @Test fun slipsAreFixedBeforePunctuationAndDeleteBringsThemBack() {
+        listOf(".", ",", "?", "!", ";", ":").forEach { mark ->
+            val editor = FakeEditor()
+            val typing = controller(editor)
+            typing.type("teh$mark")
+            assertEquals("the$mark", editor.text)
+            assertEquals("teh", typing.strip.chips[0]?.text)
+            assertTrue(typing.undo())
+            assertEquals("teh$mark", editor.text)
+            assertFalse(typing.undo())
+        }
+    }
+
+    @Test fun webAddressesKeepWhatWasTyped() {
+        val editor = FakeEditor("see ")
+        val typing = controller(editor)
+        typing.type("teh.")
+        assertEquals("see the.", editor.text)
+        typing.type("com")
+        assertEquals("see teh.com", editor.text)
+        val path = FakeEditor()
+        controller(path).type("teh:/")
+        assertEquals("teh:/", path.text)
+        val joined = FakeEditor()
+        controller(joined).type("teh,at")
+        assertEquals("a forgotten space is not an address", "the,at", joined.text)
+    }
+
+    @Test fun punctuationFixesFollowTheSameLimits() {
+        fun after(rules: TypingRules, typed: String, start: String = ""): String {
+            val editor = FakeEditor(start)
+            controller(editor, rules).type(typed)
+            return editor.text
+        }
+        assertEquals("teh.", after(everything.copy(fix = false), "teh."))
+        assertEquals("teh.", after(everything.copy(prose = false), "teh."))
+        assertEquals("a name inside a sentence", "see Teh.", after(everything, "Teh.", "see "))
+        assertEquals("part of a path", "/teh.", after(everything, "teh.", "/"))
+        val private = FakeEditor()
+        controller(private, TypingRules()).type("teh.")
+        assertEquals("teh.", private.text)
+        assertEquals("a private field is never read", 0, private.reads)
     }
 
     @Test fun nothingHappensWithoutAnEditor() {

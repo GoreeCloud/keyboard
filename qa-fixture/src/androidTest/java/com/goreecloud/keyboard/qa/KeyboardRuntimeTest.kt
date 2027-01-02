@@ -131,7 +131,7 @@ class KeyboardRuntimeTest {
         }
         fail("Synthetic QA timeout: $label; last touch: $lastTouch; windows: ${diagnostics()}")
     }
-    private fun tap(bounds: Rect, label: String, holdMillis: Long = 35, longClickable: Boolean? = null) {
+    private fun tap(bounds: Rect, label: String, holdMillis: Long = 35, longClickable: Boolean? = null, pauseMillis: Long = 180) {
         assertFalse("Empty target bounds: $label", bounds.isEmpty)
         val now = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
@@ -149,9 +149,9 @@ class KeyboardRuntimeTest {
                 assertTrue("Touch up rejected: $label", automation.injectInputEvent(up, true))
             } finally { up.recycle() }
         } finally { down.recycle() }
-        SystemClock.sleep(180)
+        SystemClock.sleep(pauseMillis)
     }
-    private fun key(label: String, holdMillis: Long = 35) {
+    private fun key(label: String, holdMillis: Long = 35, twice: Boolean = false) {
         val editor = requireNotNull(activeFixture)
         await("fixture focused before key: $label") { onMain { editor.hasWindowFocus() } }
         // Resolve the target and its actual IME window from the same snapshot.
@@ -179,7 +179,31 @@ class KeyboardRuntimeTest {
             stable
         }
         assertTrue("Fixture lost focus before touch $label; ${diagnostics()}", onMain { editor.hasWindowFocus() })
-        tap(requireNotNull(target), label, holdMillis,
+        if (twice) {
+            // Synchronous per-event injection can block for hundreds of milliseconds on hosted
+            // emulators. Enqueue ordered real touchscreen events with measured monotonic times.
+            val bounds = requireNotNull(target)
+            var firstRelease = 0L
+            repeat(2) { index ->
+                val downAt = SystemClock.uptimeMillis()
+                fun send(action: Int, at: Long) {
+                    val event = MotionEvent.obtain(downAt, at, action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                        .apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+                    try { assertTrue("Double Shift touch rejected", automation.injectInputEvent(event, false)) }
+                    finally { event.recycle() }
+                }
+                send(MotionEvent.ACTION_DOWN, downAt)
+                SystemClock.sleep(holdMillis)
+                val release = SystemClock.uptimeMillis()
+                send(MotionEvent.ACTION_UP, release)
+                if (index == 0) { firstRelease = release; SystemClock.sleep(45) }
+                else {
+                    lastTouch = "Double Shift actual release interval=${release - firstRelease}ms"
+                    assertTrue(lastTouch, release - firstRelease in 1..300)
+                }
+            }
+            SystemClock.sleep(180)
+        } else tap(requireNotNull(target), label, holdMillis,
             targetLongClickable.takeIf { label == "Shift" && holdMillis >= ViewConfiguration.getLongPressTimeout().toLong() })
         // Do not re-open the editor or retry a touch: that would hide a navigation regression.
         await("fixture focused after key: $label") { onMain { editor.hasWindowFocus() } }
@@ -245,7 +269,53 @@ class KeyboardRuntimeTest {
         visible("Search emoji")
         key("Letters")
         visible("q")
-        println("QA checkpoint: swiped words, undo, fix and emoji panel")
+        // Setting text in the external editor can restart the IME, clearing its
+        // transient strip. Predictions and grammar are driven by the real key
+        // press, not by a synthetic replacement of the editor's contents.
+        fun typePhrase(phrase: String) {
+            onMain { editor.fields.getValue(name).setText("") }
+            textEquals(editor, name, "")
+            visible("q")
+            phrase.forEach { letter ->
+                when {
+                    letter == ' ' -> key("Space")
+                    letter.isUpperCase() -> { key("Shift"); key(letter.toString()) }
+                    else -> key(letter.toString())
+                }
+            }
+            textEquals(editor, name, phrase)
+        }
+        // Next words start switched off, so that they never hide the tools.
+        typePhrase("see you ")
+        visible("Emoji")
+        assertNull("Next words must be off at first", find(product, "Next word: soon"))
+        openPage("typing")
+        appButton("Predict next words")
+        openPage("home")
+        await("first settings page shown") { appNode("Search settings") != null }
+        shell("input keyevent KEYCODE_BACK")
+        await("fixture resumed") { onMain { editor.hasWindowFocus() } }
+        field(editor, name)
+        typePhrase("see you ")
+        visible("Next word: soon")
+        key("Next word: soon")
+        textEquals(editor, name, "see you soon ")
+        // Our own space makes room for punctuation.
+        key(".")
+        textEquals(editor, name, "see you soon.")
+        // A slip before punctuation is fixed, and Delete brings it back.
+        typePhrase("teh")
+        key(",")
+        textEquals(editor, name, "the,")
+        key("Delete")
+        textEquals(editor, name, "teh,")
+        typePhrase("I is ")
+        visible("Grammar suggestion: I am")
+        key("Grammar suggestion: I am")
+        textEquals(editor, name, "I am ")
+        typePhrase("see you ")
+        onMain { editor.fields.getValue(name).setText("") }
+        println("QA checkpoint: swiped words, undo, fix, emoji panel, next word, punctuation and grammar")
     }
     private fun visible(label: String) = await("keyboard label: $label") { find(product, label) != null }
     private fun <T> onMain(block: () -> T): T {
@@ -997,6 +1067,17 @@ class KeyboardRuntimeTest {
             visible("Shift")
             key("Delete")
             textEquals(editor, "QA plain editor", "hi A")
+            key("Delete")
+            textEquals(editor, "QA plain editor", "hi ")
+            // The benchmark interaction is an actual rapid pair of physical touches, not an accessibility click.
+            key("Shift", twice = true)
+            visible("Caps lock on")
+            key("A")
+            key("B")
+            textEquals(editor, "QA plain editor", "hi AB")
+            key("Caps lock on")
+            visible("Shift")
+            key("Delete")
             key("Delete")
             textEquals(editor, "QA plain editor", "hi ")
             key("Numbers and symbols")

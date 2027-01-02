@@ -4,7 +4,7 @@ Native Android-only, offline-first system keyboard for the GoreeCloud personal a
 
 ## Current candidate scope
 
-- **Typing:** swipe typing, word suggestions, fixes with undo, capitals where the text box asks for them, held letters for accents and symbols, cursor and word delete by sliding. US English. See [typing help](docs/SWIPE_TYPING.md).
+- **Typing:** swipe typing, word suggestions, fixes with undo, capitals where the text box asks for them, held letters for accents and symbols, double-tap or hold Shift for Caps Lock, cursor and word delete by sliding. US English. See [typing help](docs/SWIPE_TYPING.md).
 - **Keyboard:** letters, symbols, number, phone and date layouts, emoji with search, saved items to paste, one-handed mode, number row, light and dark, four colors.
 - **App:** first-use setup and settings. Saved items ([Clipboard Studio](docs/CLIPBOARD_STUDIO.md)), your own words, topics and reviewed word packs ([Dictionary Studio](docs/DICTIONARY_STUDIO.md)). An optional lookup hands one confirmed word to an external browser.
 - **Private boxes:** in password, PIN and no-learning boxes, all of this help is off and the text around the cursor is never read.

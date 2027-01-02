@@ -1,5 +1,33 @@
 # Changelogs
 
+## 2027-01-01 — everyday typing (development candidate)
+- Everyday words are no longer replaced. The 2014 word list changed 41 of the 153 words in our new test, so "yup" became "up", "thx" became "the", "pics" became "pick" and "mommy" became "mummy". The build script now adds spoken, family, short and newer words; `EverydayWordsTest` keeps them safe. The list still holds 50,000 words.
+- Punctuation closes up after a tapped suggestion: "tomorrow " and a full stop give "tomorrow.". Only the space that the keyboard added is taken. A colon keeps the space, so that "hello :)" stays as it is.
+- Pressing space right after a tapped suggestion no longer writes a second space. Two quick spaces still make a full stop.
+- A slip is also fixed when `. , ? ! ; :` ends the word, not only a space. Delete brings back what was typed. When text follows the full stop or colon directly, as in a web address, the fix is taken back.
+- The word lists are built once at start instead of twice when the person has no words of their own.
+- Next-word suggestions start switched off. They replaced the row with the emoji button after many words, and the way back to the tools has no approved drawing yet. The switch is under Swiping and typing.
+- The editing toolbar of December 29 is taken out until its drawing is approved. The code stays in the history.
+
+## 2026-12-29 — live language and editing tools (development candidate)
+- Show and accept native next-word predictions in the existing suggestion strip. The original 40-context English heuristic is not a trained language model.
+- Re-rank existing swipe candidates using a small bounded context bonus; geometry still dominates.
+- Offer eight conservative subject/verb grammar patterns for explicit acceptance, with existing correction undo. No automatic grammar rewrite.
+- Add toolbar/suggestion switch, dictionary shortcut, cursor left/right, select-all, explicit Android copy/cut/paste, and last-correction undo; retain existing emoji, encrypted saved items, layout and settings controls. No clipboard history capture.
+- Add independent prediction/grammar settings; preserve sensitive-field denials, no network permission or new dependencies.
+- 251 local unit tests passed, Android test compilation and debug lint passed. Hosted runtime and real-device verification pending. Prior #43 runtime failed with stretched emulator touches; updated fixture uses real monotonic asynchronously enqueued events and retains strict interval and output assertions.
+
+## 2026-12-29 — suggestion safety and headless prediction (development only)
+- Bind suggestion actions to the displayed strip and editor generation; reject stale or changed context and selections.
+- Preserve refused word-delete restore fragments only on unchanged bounded editor context; avoid replay after ambiguous writes.
+- Add a 40-context first-party, offline English next-word baseline and a gated headless controller preview. No new prediction UI or live commit.
+- Local 246/246 unit tests, debug Kotlin, Android fixture compilation and lint passed (0 errors, 16 warnings); Android runtime pending.
+
+## 2026-12-29 — native Shift gesture and competitor audit (development only)
+- Add a second Caps Lock entry gesture: two consecutive physical Shift releases within 300 ms. One-shot Shift and held Shift remain. Non-Shift input, cancellation, layout/panel or editor changes disarm the pair. No persistent timing or new permission.
+- 238 unit tests passed, including three new cases. Android fixture compilation and debug lint passed (0 errors, 16 warnings); physical-touch execution pending.
+- Document public Gboard and Samsung behavior and native gaps in `docs/COMPETITIVE-OBJECTIVES.md`. No parity or release claim.
+
 ## 2026-12-27 — swipe typing, first part (not a release)
 - Added our own offline word finder for swipe typing, with a 50,000-word US English list from the Android Open Source Project (Apache 2.0). It is unit tested and connected in the change below; see `docs/SWIPE_TYPING.md`.
 - Swipe typing, suggestions and fixes with undo now work in ordinary text boxes. Password, PIN, no-learning, number and phone boxes get none of it.

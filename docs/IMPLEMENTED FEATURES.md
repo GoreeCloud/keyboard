@@ -2,7 +2,7 @@
 
 Development source, not a production release:
 
-- Native Android IME with letters, symbols, number, phone and date layouts, one-shot Shift, Caps Lock by holding Shift, editor actions and an editor privacy policy.
+- Native Android IME with letters, symbols, number, phone and date layouts, one-shot Shift, Caps Lock by holding or rapidly double-tapping Shift, editor actions and an editor privacy policy.
 - Swipe typing with our own offline word finder, a 50,000-word US English list, and other words to choose from.
 - Suggestions, fixes with undo, automatic capitals, full stop on two spaces, cursor and word delete by sliding, held letters.
 - Emoji with search and recents, saved items to paste, one-handed mode, number row, key height, letter size, light and dark, four colors, swipe trail and opening animation.
@@ -12,6 +12,8 @@ Development source, not a production release:
 - Local counts of layout switches and Caps Lock, off by default. No typed text and no network.
 - Debug-only synthetic composition experiment. It is disabled in release builds.
 
-Swipe typing and the new screens are tested with unit tests and an emulator. A phone test with a real hand is still open.
+The December 29 double-tap path passed 238 unit tests (three new); real-touch acceptance remains pending. Swipe typing and the new screens are tested with unit tests and an emulator. A phone test with a real hand is still open.
 
 Exact candidate ef81c1c passed foundation and runtime in [49543220333](https://github.com/GoreeCloud/keyboard/actions/runs/49543220333). Expanded color-filtered reorder and reopen test passed on baeee034 in [49543421735](https://github.com/GoreeCloud/keyboard/actions/runs/49543421735). Older 370da8b physical evidence covered lowercase, space, symbols, digits, return and deletion only. Current release, full physical-device, TalkBack, visual, performance, picker/browser, signing and MIPS acceptance remain incomplete. See [runtime evidence](RUNTIME_QA.md). Historical unqualified checkpoints are retained in the detailed implementation records.
+
+Development candidate of January 1, 2027: everyday words are left alone, punctuation closes up after a tapped suggestion, slips are fixed before punctuation, double-tap Shift for Caps Lock, next-word suggestions (40 English contexts, off until turned on), bounded contextual swipe ranking when they are on, and eight explicit grammar patterns with undo. The editing toolbar is not in this build; its drawing waits for approval. See [runtime evidence](RUNTIME_QA.md) for what was tested. Not a release.

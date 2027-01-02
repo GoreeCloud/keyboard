@@ -100,7 +100,7 @@ internal interface KeyboardHandler {
     fun moveCursor(steps: Int)
     fun deleteWords(count: Int)
     fun endDeleteWords()
-    fun choose(index: Int)
+    fun choose(index: Int, generation: Long, expected: Strip)
     fun panel(panel: Panel)
     fun emoji(text: String)
     fun paste(clip: PanelClip)
@@ -180,6 +180,7 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
         }
         SideEffect {
             tracker.grid = grid
+            tracker.doubleTapShiftAllowed = session.active && layout == Layout.TEXT && !symbols && screen.panel == Panel.NONE
             tracker.swipeAllowed = screen.canSwipe && screen.panel != Panel.EMOJI_SEARCH
             tracker.gesturesAllowed = !session.policy.privateField && layout == Layout.TEXT && screen.panel != Panel.EMOJI_SEARCH && choices.slideSpace
             with(density) {
@@ -187,7 +188,7 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
             }
         }
         // A finger that was down when the text box changed belongs to the old one.
-        LaunchedEffect(session.generation) { tracker.cancel(); touched++ }
+        LaunchedEffect(session.generation, screen.panel, symbols) { tracker.cancel(); touched++ }
         val keysHeight = with(density) { grid.height.toDp() }
         val stripPx = with(density) { StripHeight.toPx() }
         val leftPx = with(density) { left.toPx() }
@@ -227,7 +228,7 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
                                             change.changedToUpIgnoreConsumed() -> {
                                                 finger = null
                                                 hold?.cancel()
-                                                if (change.isConsumed) tracker.cancel() else tracker.up()
+                                                if (change.isConsumed) tracker.cancel() else tracker.up(change.uptimeMillis)
                                             }
                                             change.positionChanged() -> {
                                                 change.historical.forEach { tracker.move(it.position.x, it.position.y) }
@@ -404,7 +405,8 @@ private fun actionGlyph(label: String): Glyph = when (label) {
                 if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
             }
             screen.panel == Panel.EMOJI_SEARCH -> EmojiSearchRow(screen, handler)
-            screen.panel == Panel.NONE && screen.strip.chips.any { it != null } -> Chips(screen.strip, handler, moving)
+            screen.panel == Panel.NONE && screen.strip.chips.any { it != null } ->
+                Chips(screen.strip, screen.session.generation, handler, moving)
             policy.layout != Layout.TEXT -> {
                 Spacer(Modifier.weight(1f))
                 if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
@@ -436,7 +438,7 @@ private fun actionGlyph(label: String): Glyph = when (label) {
     }
 }
 
-@Composable private fun RowScope.Chips(strip: Strip, handler: KeyboardHandler, moving: Boolean) {
+@Composable private fun RowScope.Chips(strip: Strip, generation: Long, handler: KeyboardHandler, moving: Boolean) {
     val colors = LocalKeyboardColors.current
     val pop = remember { Animatable(1f) }
     var seen by remember { mutableIntStateOf(strip.fresh) }
@@ -446,15 +448,19 @@ private fun actionGlyph(label: String): Glyph = when (label) {
     }
     strip.chips.forEachIndexed { index, chip ->
         if (index > 0) Box(Modifier.width(1.dp).height(20.dp).background(colors.soft.copy(alpha = .35f)))
-        Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp))
-            .then(if (chip == null) Modifier else Modifier.clickable(role = Role.Button) { handler.choose(index) }
-                .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(index); true } })
-            .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-            if (chip != null) Text(if (chip.kind == ChipKind.KEEP_TYPED) "“${chip.text}”" else chip.text,
-                Modifier.graphicsLayer { if (chip.kind == ChipKind.MAIN) { scaleX = pop.value; scaleY = pop.value; alpha = min(1f, pop.value * 1.4f - .4f) } },
-                if (chip.kind == ChipKind.MAIN) colors.accent else colors.onKey, fontSize = 17.sp,
-                fontWeight = if (chip.kind == ChipKind.MAIN) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Changing the shown suggestion invalidates the old touch target, including
+        // a pointer that was already down when the editor or strip changed.
+        key(generation, strip, index) {
+            Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp))
+                .then(if (chip == null) Modifier else Modifier.clickable(role = Role.Button) { handler.choose(index, generation, strip) }
+                    .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(index, generation, strip); true } })
+                .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                if (chip != null) Text(if (chip.kind == ChipKind.KEEP_TYPED) "“${chip.text}”" else chip.text.trimEnd(),
+                    Modifier.graphicsLayer { if (chip.kind == ChipKind.MAIN) { scaleX = pop.value; scaleY = pop.value; alpha = min(1f, pop.value * 1.4f - .4f) } },
+                    if (chip.kind == ChipKind.MAIN) colors.accent else colors.onKey, fontSize = 17.sp,
+                    fontWeight = if (chip.kind == ChipKind.MAIN) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -463,6 +469,8 @@ private fun spoken(chip: Chip): String = when (chip.kind) {
     ChipKind.MAIN -> "Suggestion, chosen: ${chip.text}"
     ChipKind.WORD -> "Suggestion: ${chip.text}"
     ChipKind.KEEP_TYPED -> "Keep what you typed: ${chip.text}"
+    ChipKind.NEXT -> "Next word: ${chip.text}"
+    ChipKind.GRAMMAR -> "Grammar suggestion: ${chip.text.trimEnd()}"
 }
 
 @Composable private fun HeldLayer(held: () -> HeldChoices?, left: Float, top: Float) {

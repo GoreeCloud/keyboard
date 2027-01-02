@@ -25,6 +25,22 @@ ADDED = {
          "quesadilla sriracha Reddit Instagram TikTok WhatsApp Venmo Lyft DoorDash Instacart AirPods Roomba omg brb idk",
     90: "livestream unfriend vape vaping keto staycation meetup influencer deepfake telehealth sanitizer homelab "
         "GoreeCloud Goree",
+    # Spoken and family words. Common enough to be offered, never so common that they push out an ordinary word.
+    100: "haha hahaha hehe hmm huh yay aww oops whoa wow yum yummy yuck nah yup yikes ouch phew mommy momma mama daddy dada nana "
+         "grammy gramps auntie hubby wifey kiddo kiddos bestie bro bros sis gonna wanna gotta kinda sorta dunno gimme lemme gotcha "
+         "congrats goodnight sleepover playdate playdates preschool daycare homeschool toddler toddlers diaper diapers potty pacifier "
+         "sippy onesie booboo cutie sweetie munchkin silly goofy snuggle snuggles cuddle cuddles",
+    # Newer things. Names keep their capital.
+    95: "pics pic selfies vids vid convo screenshot screenshots playlist playlists podcast podcasts hotspot login logout signup "
+        "username passcode reboot rebooted texting unmute muted unread voicemail FaceTime iPad iPhone MacBook Android Chromebook "
+        "Siri Alexa Roku Hulu Netflix YouTube Spotify Snapchat Pinterest Etsy PayPal Walgreens Walmart Costco Chipotle Starbucks "
+        "GitHub Docker Linux Ubuntu Debian Proxmox WordPress Jellyfin smoothie smoothies latte frappe cappuccino espresso ramen "
+        "sushi taco tacos nachos guac guacamole hummus avocado brunch leftovers popsicle popsicles cupcake cupcakes pilates cardio "
+        "yoga treadmill minivan leggings hoodie hoodies",
+    # Short forms. Known, so that they are left alone, but too rare to be written in place of another word.
+    70: "hmmm ugh ooh meh pls plz thx ppl btw imo imho lmk ttyl tbh fyi asap cuz tho thru nvm omw smh ikr lmao rofl ofc tmrw prob "
+        "probs def fam deets bday xoxo hbu wbu wyd gtg tldr fwiw iirc afaik aka eta diy faq hrs hr mins min secs sec vs misc approx "
+        "dept apt ave blvd hwy pkwy pkg qty tbsp tsp lbs oz doc docs pdf url usb hdmi wifi fave faves legit cray bae yolo sus vibe vibes",
 }
 SHORT = {"a", "i", "am", "an", "as", "at", "ax", "be", "by", "do", "go", "ha", "he", "hi", "if", "in", "is", "it",
          "me", "my", "no", "of", "oh", "ok", "on", "or", "ox", "so", "to", "tv", "up", "us", "we", "uh", "um", "ma", "pa",

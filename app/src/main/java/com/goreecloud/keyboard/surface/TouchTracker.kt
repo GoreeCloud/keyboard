@@ -55,6 +55,9 @@ internal class TouchTracker(private val actions: TouchActions) {
     private var startY = 0f
     private var cursorMoved = 0
     private var wordsGone = 0
+    private var lastShiftTap: Long? = null
+    var doubleTapShiftAllowed = true
+        set(value) { field = value; if (!value) lastShiftTap = null }
 
     /** How long to wait before [longPress], or null when holding this key does nothing. */
     val holdDelay: Long? get() = when {
@@ -68,7 +71,8 @@ internal class TouchTracker(private val actions: TouchActions) {
 
     fun down(x: Float, y: Float) {
         if (start != null) up()
-        val key = grid?.at(x, y) ?: return
+        val key = grid?.at(x, y) ?: run { lastShiftTap = null; return }
+        if (key.kind != KeyKind.SHIFT) lastShiftTap = null
         start = key
         pressed = key
         mode = Mode.KEY
@@ -135,7 +139,7 @@ internal class TouchTracker(private val actions: TouchActions) {
             mode == Mode.REPEAT -> actions.tap(key)
             mode != Mode.KEY -> Unit
             key.kind == KeyKind.DELETE -> { mode = Mode.REPEAT; actions.tap(key) }
-            key.kind == KeyKind.SHIFT -> { finish(); actions.capsLock() }
+            key.kind == KeyKind.SHIFT -> { lastShiftTap = null; finish(); actions.capsLock() }
             key.alternates.isNotEmpty() -> {
                 mode = Mode.HELD
                 val width = grid?.width ?: return
@@ -147,14 +151,28 @@ internal class TouchTracker(private val actions: TouchActions) {
         }
     }
 
-    fun up() {
+    fun up(now: Long? = null) {
         val key = start ?: return
         val finished = mode
         val choice = held
         val path = if (finished == Mode.SWIPE) points.toList() else emptyList()
         finish()
         when (finished) {
-            Mode.KEY -> actions.tap(key)
+            Mode.KEY -> {
+                val previous = lastShiftTap
+                if (key.kind == KeyKind.SHIFT && doubleTapShiftAllowed && now != null) {
+                    if (previous != null && now >= previous && now - previous <= DOUBLE_SHIFT_MS) {
+                        lastShiftTap = null
+                        actions.capsLock()
+                    } else {
+                        lastShiftTap = now
+                        actions.tap(key)
+                    }
+                } else {
+                    lastShiftTap = null
+                    actions.tap(key)
+                }
+            }
             Mode.HELD -> choice?.let { actions.alternate(it.choices[it.index]) }
             Mode.SWIPE -> actions.swipe(path)
             Mode.WORDS -> actions.endDeleteWords()
@@ -163,6 +181,7 @@ internal class TouchTracker(private val actions: TouchActions) {
     }
 
     fun cancel() {
+        lastShiftTap = null
         val words = mode == Mode.WORDS && start != null
         finish()
         if (words) actions.endDeleteWords()
@@ -178,6 +197,7 @@ internal class TouchTracker(private val actions: TouchActions) {
 
     companion object {
         const val HOLD_MS = 360L
+        const val DOUBLE_SHIFT_MS = 300L
         const val REPEAT_MS = 70L
         private const val SWIPE_START = .62f
         private const val MAX_POINTS = 2000

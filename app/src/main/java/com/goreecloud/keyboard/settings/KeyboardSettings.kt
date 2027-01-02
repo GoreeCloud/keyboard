@@ -31,6 +31,9 @@ internal data class KeyboardChoices(
     val setupDone: Boolean = false,
     /** Subjects whose words are added to suggestions and swiping. */
     val topics: Set<DomainDictionary> = emptySet(),
+    /** Off until the row above the keys has its approved way back to the tools: next words would hide the emoji button. */
+    val predict: Boolean = false,
+    val grammar: Boolean = true,
 ) {
     init { require(height in HEIGHT) }
     companion object { val HEIGHT = 80..130 }
@@ -71,6 +74,7 @@ internal object KeyboardSettings {
         "capitals" to value.capitals, "numberRow" to value.numberRow, "slideSpace" to value.slideSpace, "buzz" to value.buzz,
         "accent" to value.accent.name, "look" to value.look.name, "hand" to value.hand.name, "letters" to value.letters.name,
         "height" to value.height, "setupDone" to value.setupDone,
+        "predict" to value.predict, "grammar" to value.grammar,
         "topics" to value.topics.map { it.name }.sorted().joinToString(","),
     )
 
@@ -89,6 +93,7 @@ internal object KeyboardSettings {
             (values["height"] as? Int)?.takeIf { it in KeyboardChoices.HEIGHT } ?: base.height,
             flag("setupDone", base.setupDone),
             (values["topics"] as? String).orEmpty().split(',').mapNotNull { name -> DomainDictionary.entries.find { it.name == name } }.toSet(),
+            flag("predict", base.predict), flag("grammar", base.grammar),
         )
     }
 }

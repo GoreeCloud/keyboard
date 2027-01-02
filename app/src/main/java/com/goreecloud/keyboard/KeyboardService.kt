@@ -306,7 +306,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         override fun moveCursor(steps: Int) { if (editable) { typing.moveCursor(steps); settle() } }
         override fun deleteWords(count: Int) { if (editable) { typing.deleteWords(count); settle() } }
         override fun endDeleteWords() = typing.endDeleteWords()
-        override fun choose(index: Int) { if (editable) { typing.choose(index); settle() } }
+        override fun choose(index: Int, generation: Long, expected: com.goreecloud.keyboard.live.Strip) {
+            if (editable && valid(generation) && screen.panel == Panel.NONE) { typing.choose(index, expected); settle() }
+        }
 
         override fun panel(panel: Panel) {
             if (!session.active || session.policy.privateField && panel != Panel.NONE) return
