@@ -981,6 +981,12 @@ class KeyboardRuntimeTest {
             }
             SystemClock.sleep(700)
         }
+        // The editing panel was tested before this, and what it cut and copied is here too. Begin with an empty list.
+        openPage("saved")
+        appButton("Open saved clipboard")
+        appButton("Clear all saved items")
+        appButton("Delete all")
+        leave()
         // What is copied goes to the keyboard by itself. Secret text never does.
         copy("GC synthetic copied first")
         copy("GC synthetic copied secret", sensitive = true)
