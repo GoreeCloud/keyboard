@@ -27,7 +27,7 @@ class ClipboardCollectionTest {
     }
     @Test fun duplicateBlankMalformedAndOverlongRejected() {
         val c = two()
-        for (s in listOf("first"," ","","x".repeat(4097),"\u0000","\uD800"))
+        for (s in listOf("first"," ","","x".repeat(ClipboardCollection.MAX_CHARS + 1),"\u0000","\uD800"))
             assertNull(c.add(s,now))
         assertNull(c.add("new",now,c.items.first().id))
         assertNull(c.add("new",now,"invalid"))
@@ -161,10 +161,10 @@ class ClipboardCollectionTest {
     @Test fun accessibleSummaryTracksExactItemAfterReorderingAndColorChange() {
         val c = ClipboardCollection().add("GC synthetic alpha",now)!!.add("GC synthetic beta",now+1)!!
         val alpha = c.items.last().id
-        val next = c.move(alpha,-1).color(alpha,ClipColor.PURPLE)
-        assertEquals("Item 1 · Purple\nTitle: GC synthetic alpha\nGC synthetic alpha",
+        val next = c.move(alpha,-1).color(alpha,ClipColor.BLUE)
+        assertEquals("Item 1 · Blue\nTitle: GC synthetic alpha\nGC synthetic alpha",
             clipboardCardSummary(0,next.items.first()))
-        assertEquals("Item 2 · None\nTitle: GC synthetic beta\nGC synthetic beta",
+        assertEquals("Item 2 · Purple\nTitle: GC synthetic beta\nGC synthetic beta",
             clipboardCardSummary(1,next.items.last()))
     }
 
@@ -172,7 +172,63 @@ class ClipboardCollectionTest {
         val c = ClipboardCollection().add("GC synthetic sample",now)!!
         val id = c.items.single().id
         val pinned = c.rename(id,"Edited title")!!.pin(id,true,now)!!
-        assertEquals("Item 1 · None\nTitle: Edited title\nPinned\nGC synthetic sample",
+        assertEquals("Item 1 · Purple\nTitle: Edited title\nPinned\nGC synthetic sample",
             clipboardCardSummary(0,pinned.items.single()))
+    }
+
+    private val start = 1_800_000_000_000L
+    private val minute = 60_000L
+
+    @Test fun copiedTextWaitsTenMinutesUnlessPinned() {
+        var all = ClipboardCollection().capture("first", start)!!.capture("second", start + minute)!!
+        assertEquals(listOf("second", "first"), all.items.map { it.text })
+        assertEquals(start + 10 * minute, all.nextExpiry())
+        all = all.pin(all.items.last().id, true, start + minute)!!
+        assertEquals(start + 11 * minute, all.nextExpiry())
+        assertEquals(listOf("second", "first"), all.active(start + 11 * minute - 1).items.map { it.text })
+        assertEquals(listOf("first"), all.active(start + 11 * minute).items.map { it.text })
+        assertEquals("a pinned item never expires", 1, all.active(start + 1_000_000 * minute).items.size)
+        assertEquals(null, all.active(start + 11 * minute).nextExpiry())
+    }
+
+    @Test fun copyingTheSameTextAgainStartsItsTimeAnew() {
+        val first = ClipboardCollection().capture("same", start)!!
+        val named = first.rename(first.items[0].id, "My title")!!.color(first.items[0].id, ClipColor.BLUE).capture("other", start + 1)!!
+        val again = named.capture("same", start + 9 * minute)!!
+        assertEquals(listOf("same", "other"), again.items.map { it.text })
+        assertEquals(first.items[0].id, again.items[0].id)
+        assertEquals("My title", again.items[0].title); assertEquals(ClipColor.BLUE, again.items[0].color)
+        assertTrue(again.active(start + 18 * minute).items.any { it.text == "same" })
+        val pinned = again.pin(again.items[0].id, true, start + 9 * minute)!!
+        assertEquals("a pinned text stays as it is", pinned.items.map { it.id to it.pinned }, pinned.capture("same", start + 10 * minute)!!.items.map { it.id to it.pinned })
+    }
+
+    @Test fun theOldestUnpinnedItemMakesWay() {
+        var all = ClipboardCollection()
+        repeat(ClipboardCollection.MAX_ITEMS) { all = all.capture("item $it", start + it)!! }
+        val oldest = all.items.last()
+        all = all.pin(oldest.id, true, start + 100)!!.capture("one more", start + 101)!!
+        assertEquals(ClipboardCollection.MAX_ITEMS, all.items.size)
+        assertTrue("pinned stays", all.items.any { it.id == oldest.id })
+        assertFalse("the next oldest went", all.items.any { it.text == "item 1" })
+        var full = ClipboardCollection()
+        repeat(ClipboardCollection.MAX_ITEMS) { full = full.capture("pin $it", start)!!; full = full.pin(full.items[0].id, true, start)!! }
+        assertEquals("nothing pinned is ever pushed out", null, full.capture("no room", start))
+    }
+
+    @Test fun longTextsFitTheEncryptedFile() {
+        val long = "\u20ac".repeat(ClipboardCollection.MAX_CHARS)
+        var all = ClipboardCollection()
+        repeat(12) { all = all.capture(long.dropLast(2) + "%02d".format(it), start + it)!! }
+        assertTrue(all.items.sumOf { it.text.length } <= ClipboardCollection.MAX_TOTAL)
+        assertTrue(ClipboardCodec.encode(all).size < 590_000)
+        assertEquals(all.items.map { it.text }, ClipboardCodec.decode(ClipboardCodec.encode(all)).items.map { it.text })
+        assertEquals(null, ClipboardCollection().capture(long + "!", start))
+    }
+
+    @Test fun onlyUsableTextIsKept() {
+        assertEquals("one\ntwo", CopiedText.keep(listOf("one", null, "two")))
+        listOf(emptyList(), listOf(null), listOf(" \n"), listOf("a\u0000b"), listOf("x".repeat(ClipboardCollection.MAX_CHARS + 1)))
+            .forEach { assertEquals(null, CopiedText.keep(it)) }
     }
 }

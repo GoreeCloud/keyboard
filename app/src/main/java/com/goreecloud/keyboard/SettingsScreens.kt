@@ -111,7 +111,7 @@ private fun detail(page: Page, choices: KeyboardChoices): String = when (page) {
 }
 
 @Composable internal fun WordsPage(back: () -> Unit, open: (Page) -> Unit) = SettingsPage(Page.WORDS.title, back) {
-    SettingRow(Glyph.BOARD, "English (US)", "50,000 words on this phone")
+    SettingRow(Glyph.BOARD, "English (US)", "More than 100,000 words on this phone")
     Page.entries.filter { it.parent == Page.WORDS }.forEach { page -> SettingRow(glyph(page), page.title, detail(page, KeyboardSettings.choices)) { open(page) } }
     PageText("More languages are planned.")
 }

@@ -28,7 +28,7 @@ internal class PersonalWordAdmission(
         val target = currentTarget() ?: return null
         val c = target.composition
         if (!c.eligible() || !fresh(c)) return null
-        val word = DictionaryCatalog.normalize(c.token) ?: return null
+        val word = DictionaryCatalog.own(c.token) ?: return null
         return Offer(target, word).also { pending = it }
     }
 
@@ -38,7 +38,7 @@ internal class PersonalWordAdmission(
         if (!explicit) return Result.STALE_OR_DENIED
         val current = currentTarget() ?: return Result.STALE_OR_DENIED
         if (!offer.target.matches(current) || !current.composition.eligible() ||
-            !fresh(current.composition) || DictionaryCatalog.normalize(current.composition.token) != offer.word)
+            !fresh(current.composition) || DictionaryCatalog.own(current.composition.token) != offer.word)
             return Result.STALE_OR_DENIED
         // Consume the revision before durable storage; no retry after uncertainty.
         attemptedGeneration = current.composition.editorGeneration

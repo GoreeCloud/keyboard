@@ -3,7 +3,9 @@
 
 Input: eng_sentences.tsv.bz2, Tatoeba's weekly export of English sentences (CC BY 2.0 FR, https://tatoeba.org).
 The file is checked against a pinned SHA-256 before it is read. Only counts of neighbouring words are kept, no sentence.
-Usage: build_next_words.py <eng_sentences.tsv.bz2> <lexicon.tsv> <output.tsv>
+Usage: build_next_words.py <eng_sentences.tsv.bz2> <lexicon.tsv> <output.tsv> [<folder for held-out samples>]
+
+Each line is a context of one or two words, a tab, and words in order. "^" stands for the start of a sentence, and "_" joins a phrase.
 
 Every twentieth sentence is kept apart, never counted, and used to measure the list.
 """
@@ -15,6 +17,13 @@ from collections import Counter, defaultdict
 
 SOURCE_SHA256 = "97eeb4cdb9ea60c4c90501fbf50b39896e2effa99bf44690da876e5b74f83ebf"
 SHOWN = 3
+# After one word, more followers are kept in order. They are not shown: they rank what a finger or a few letters could mean.
+RANKED = 24
+LEAST_RANKED = 12
+# A phrase is offered only when all its words together are this likely, and each further word is likely by itself.
+PHRASE_WHOLE = 0.1
+PHRASE_NEXT = 0.2
+START = "^"
 LEAST_PAIR = 8
 LEAST_TRIPLE = 9
 WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)*")
@@ -84,23 +93,25 @@ def sentences(raw):
         key = "|".join(" ".join(run) for run in runs if run)
         if key and key not in seen:
             seen.add(key)
-            yield int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) % 20 == 0, [run for run in runs if len(run) > 1]
+            yield int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) % 20 == 0, [run for run in runs if len(run) > 1], runs[0][0] if runs[0] else "", text
 
 
-def best(counts, least, allowed):
+def best(counts, least, allowed, most=SHOWN):
     good = [(word, count) for word, count in counts.items() if count >= least and word in allowed and word not in NEVER]
-    return [word for word, _ in sorted(good, key=lambda item: (-item[1], item[0]))[:SHOWN]]
+    return [word for word, _ in sorted(good, key=lambda item: (-item[1], item[0]))[:most]]
 
 
 def build(raw, lexicon):
     if hashlib.sha256(raw).hexdigest() != SOURCE_SHA256:
         raise SystemExit("The source file does not match the pinned checksum.")
-    pairs, triples, apart, used = defaultdict(Counter), defaultdict(Counter), [], 0
-    for held, runs in sentences(raw):
+    pairs, triples, apart, used, starts, texts = defaultdict(Counter), defaultdict(Counter), [], 0, Counter(), []
+    for held, runs, first, text in sentences(raw):
         if held:
             apart += runs
+            texts.append(text)
             continue
         used += 1
+        starts[first] += bool(first)
         for run in runs:
             for index in range(1, len(run)):
                 pairs[run[index - 1]][run[index]] += 1
@@ -112,6 +123,7 @@ def build(raw, lexicon):
     table = {}
     for context, counts in pairs.items():
         words = best(counts, LEAST_PAIR, allowed)
+        words += [word for word in best(counts, LEAST_RANKED, allowed, RANKED) if word not in words]
         if words and context not in GROUPS and (context in lexicon or context in allowed):
             table[context] = words
     for context, counts in triples.items():
@@ -120,10 +132,41 @@ def build(raw, lexicon):
         if GROUPS & set(context.split(" ")):
             continue
         # The longer context is worth its place only when it says something else than the last word alone.
-        if words and words != table.get(last) and all(part in allowed or part in lexicon for part in context.split(" ")):
+        if words and words != table.get(last, [])[:SHOWN] and all(part in allowed or part in lexicon for part in context.split(" ")):
             table[context] = (words + [word for word in table.get(last, []) if word not in words])[:SHOWN]
     table.update({context: words.split() for context, words in OURS.items()})
-    return table, allowed, apart, used
+    table[START] = best(starts, LEAST_PAIR, allowed)
+
+    def phrase(context):
+        """The most likely words after [context], as long as each one is likely enough. None when only one word is sure."""
+        before = context.split(" ")
+        counts = triples[context] if len(before) == 2 else pairs[context]
+        total, found = sum(counts.values()), []
+        whole = 1.0
+        while len(found) < 3 and total >= 25:
+            word, count = counts.most_common(1)[0]
+            whole *= count / total
+            if whole < PHRASE_WHOLE or found and count / total < PHRASE_NEXT or word not in allowed or word in NEVER:
+                break
+            found.append(word)
+            before = (before + [word])[-2:]
+            counts = triples.get(" ".join(before), Counter())
+            total = sum(counts.values())
+        # A phrase that stops in the middle ("as soon as the") is no help.
+        while found and found[-1] in {"a", "an", "the", "of", "to", "and", "in", "that", "my", "your", "his", "her", "i", "is", "be", "for", "with", "at", "on", "as"}:
+            found.pop()
+        return "_".join(found) if len(found) > 1 else None
+
+    phrases = {}
+    for context, words in table.items():
+        if context == START or context in OURS or GROUPS & set(context.split(" ")):
+            continue
+        ahead = phrase(context)
+        if ahead:
+            # It takes the third place, so that the two most likely single words stay.
+            phrases[context] = words[:SHOWN - 1] + [ahead] + words[SHOWN - 1:]
+    table.update(phrases)
+    return table, allowed, apart, used, texts
 
 
 def look(table, before, last):
@@ -131,24 +174,38 @@ def look(table, before, last):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         raise SystemExit(__doc__)
     with open(sys.argv[1], "rb") as source:
-        table, shown, apart, used = build(source.read(), read_lexicon(sys.argv[2]))
+        table, shown, apart, used, texts = build(source.read(), read_lexicon(sys.argv[2]))
     head = ["# Words that often follow one or two others in US English, most common first.",
             "# Counted from Tatoeba's English sentences, https://tatoeba.org, by its contributors. CC BY 2.0 FR.",
             "# Changed by GoreeCloud: only word counts are kept; names, rare words and unwelcome words are left out. See scripts/build_next_words.py.",
             f"# Source SHA-256: {SOURCE_SHA256}"]
-    rows = [f"{context}\t{' '.join(shown.get(word, word) for word in words)}" for context, words in table.items()]
+    rows = [f"{context}\t{' '.join('_'.join(shown.get(part, part) for part in word.split('_')) for word in words)}" for context, words in table.items()]
     with open(sys.argv[3], "w", encoding="utf-8", newline="\n") as target:
         target.write("\n".join(head + sorted(rows, key=lambda row: row.split("\t")[0].encode())) + "\n")
-    places = offered = first = hit = 0
+    places = offered = first = hit = ahead = right = 0
     for run in apart:
         for index in range(1, len(run)):
-            words = look(table, run[index - 2] if index > 1 else "", run[index - 1])
+            words = look(table, run[index - 2] if index > 1 else "", run[index - 1])[:SHOWN]
+            for word in words:
+                if "_" in word:
+                    parts = word.split("_")
+                    ahead += 1
+                    right += run[index:index + len(parts)] == parts
             places += 1
             offered += bool(words)
             first += words[:1] == [run[index]]
             hit += run[index] in words
     print(f"sentences counted {used}, contexts {len(table)}, places measured {places}, offered {offered / places:.1%}, "
-          f"first {first / places:.1%}, among three {hit / places:.1%}")
+          f"first {first / places:.1%}, among three {hit / places:.1%}, phrases offered {ahead / places:.1%}, whole phrase right {right / max(ahead, 1):.1%}")
+    if len(sys.argv) == 5:
+        # Samples for tuning on this machine. They are not part of the repository.
+        step = max(1, len(apart) // 6000)
+        with open(sys.argv[4] + "/places.tsv", "w", encoding="utf-8") as out:
+            for run in apart[::step]:
+                index = 1 + len(run) * 7 % (len(run) - 1) if len(run) > 2 else 1
+                out.write(" ".join(run[max(0, index - 2):index]) + "\t" + run[index] + "\n")
+        with open(sys.argv[4] + "/sentences.txt", "w", encoding="utf-8") as out:
+            out.write("\n".join(texts) + "\n")

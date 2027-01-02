@@ -16,7 +16,7 @@ import com.goreecloud.keyboard.settings.Accent
 import com.goreecloud.keyboard.settings.KeyboardSettings
 import com.goreecloud.keyboard.settings.Look
 
-/** Colors of the drawings approved on December 27, 2026. The same names are used for both looks. */
+/** White and neutral grays, as the founder asked on January 2, 2027, with the accents approved on December 27, 2026. */
 @Immutable internal data class KeyboardColors(
     val dark: Boolean,
     val board: Color, val key: Color, val onKey: Color, val special: Color, val soft: Color,
@@ -41,11 +41,11 @@ private val DarkAccents = mapOf(
 
 internal fun keyboardColors(accent: Accent, dark: Boolean): KeyboardColors {
     val tone = (if (dark) DarkAccents else LightAccents).getValue(accent)
-    return if (dark) KeyboardColors(true, Color(0xFF191716), Color(0xFF322E2C), Color(0xFFF7F4F1), Color(0xFF262221),
-        Color(0xFFB5ACA6), Color(0xFF0F0E0D), Color(0xFF282422), Color(0xFF0A0909),
+    return if (dark) KeyboardColors(true, Color(0xFF16181A), Color(0xFF2D3033), Color(0xFFF4F5F7), Color(0xFF222528),
+        Color(0xFFABB1B8), Color(0xFF0E0F11), Color(0xFF24272A), Color(0xFF090A0B),
         Color(tone.accent), Color(tone.onAccent), Color(tone.tint), Color(tone.onTint))
-    else KeyboardColors(false, Color(0xFFEFEDEB), Color.White, Color(0xFF1F1C1A), Color(0xFFDEDAD6),
-        Color(0xFF69615C), Color.White, Color(0xFFF1EEEC), Color(0xFFCBC5C0),
+    else KeyboardColors(false, Color.White, Color(0xFFF1F3F5), Color(0xFF1A1C1E), Color(0xFFE2E6EA),
+        Color(0xFF5B6269), Color.White, Color(0xFFF3F5F7), Color(0xFFD5DADF),
         Color(tone.accent), Color(tone.onAccent), Color(tone.tint), Color(tone.onTint))
 }
 

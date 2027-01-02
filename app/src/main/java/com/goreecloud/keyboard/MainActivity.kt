@@ -33,6 +33,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import com.goreecloud.keyboard.clipboard.ClipboardStudio
 import com.goreecloud.keyboard.live.TypingData
+import com.goreecloud.keyboard.surface.Glyph
 import com.goreecloud.keyboard.settings.KeyboardSettings
 import com.goreecloud.keyboard.typing.DictionaryCatalog
 import com.goreecloud.keyboard.typing.DictionaryPackStudio
@@ -161,7 +162,12 @@ class MainActivity : ComponentActivity() {
             Page.HOME -> HomePage(enabled && selected, ::open) { setup = true }
             Page.TYPING -> TypingPage(back, sample) { sample = it }
             Page.LOOK -> LookPage(back)
-            Page.SAVED -> SettingsPage(page.title, back) { Padded { clipboard.Panel() } }
+            Page.SAVED -> SettingsPage(page.title, back) {
+                SwitchRow(Glyph.SAVED, "Keep what I copy", "Text marked as secret is never kept", KeyboardSettings.choices.history) { on ->
+                    KeyboardSettings.change { it.copy(history = on) }
+                }
+                Padded { clipboard.Panel() }
+            }
             Page.WORDS -> WordsPage(back, ::open)
             Page.MY_WORDS -> MyWords(back)
             Page.TOPICS -> Topics(back)
@@ -170,7 +176,7 @@ class MainActivity : ComponentActivity() {
             Page.PRIVACY -> SettingsPage(page.title, back) {
                 PageText("Keyboard has no permission to use the internet, the microphone, your contacts or your files.")
                 PageText("To suggest, fix and undo words, it looks at a few characters beside the cursor while you type. It never does this in password boxes, and it never stores or logs what you type.")
-                PageText("It keeps only what you save yourself: your words, saved items, word packs, the last emoji you used and these settings. Saved words, items and packs are encrypted. Nothing is included in backups.")
+                PageText("It keeps what you save yourself: your words, word packs, the last emoji you used and these settings. It also keeps what you copy, for 10 minutes or as long as it is pinned; you can turn that off under Emoji and saved items. Text that an app marks as secret is never kept. Words, copied text and packs are encrypted. Nothing is included in backups.")
                 AnalyticsPanel(analytics,
                     onEnabled = { analytics = KeyboardAnalytics.ledger(this@MainActivity).setEnabled(it) },
                     onClear = { analytics = KeyboardAnalytics.ledger(this@MainActivity).clear() })
@@ -188,7 +194,7 @@ class MainActivity : ComponentActivity() {
     @Composable private fun MyWords(back: () -> Unit) = SettingsPage(Page.MY_WORDS.title, back) {
         val colors = LocalKeyboardColors.current
         var draft by remember { mutableStateOf("") }
-        PageText("Names and words that Keyboard should suggest, swipe and never change. They stay encrypted on this phone. Do not save passwords or codes.")
+        PageText("Names and words that Keyboard should suggest, swipe and never change. Capitals count: a word is written the way you save it. They stay encrypted on this phone. Do not save passwords or codes.")
         val words = personal
         if (words != null) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -206,7 +212,7 @@ class MainActivity : ComponentActivity() {
             }
             if (status.isNotEmpty()) PageText(status)
             if (words.isEmpty()) PageText("No words saved yet.")
-            words.sorted().forEach { word ->
+            words.sortedWith(String.CASE_INSENSITIVE_ORDER.thenBy { it }).forEach { word ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(word, Modifier.weight(1f), colors.onKey, fontSize = 17.sp)
                     TextButton(onClick = { changeWords("Removed") { it - word } }) { Text("Remove word") }

@@ -9,8 +9,11 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +76,8 @@ internal enum class Panel { NONE, EMOJI, EMOJI_SEARCH, SAVED, EDIT }
 internal class PanelClip(val title: String, val text: String, val color: Color, val pinned: Boolean)
 internal sealed interface SavedState {
     data object Loading : SavedState
+    /** The phone is locked. What was copied is not for someone who only picks it up. */
+    data object Locked : SavedState
     data object Unavailable : SavedState
     class Ready(val items: List<PanelClip>) : SavedState
 }
@@ -117,6 +122,8 @@ internal interface KeyboardHandler {
 }
 
 internal val StripHeight = 46.dp
+/** What lights up when a tool or word is pressed. The place that can be touched is higher, but must not seem to reach the keys. */
+private val MarkHeight = 34.dp
 private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
 
 /** People can turn animations off for the whole phone. Then the keyboard stays still. */
@@ -445,19 +452,26 @@ internal fun actionGlyph(label: String): Glyph = when (label) {
 /** Leads from the words to the tools and back, so that neither hides the other. */
 @Composable private fun SwitchButton(glyph: Glyph, label: String, onClick: () -> Unit) {
     val colors = LocalKeyboardColors.current
-    Box(Modifier.size(44.dp).clip(CircleShape).background(colors.special).clickable(role = Role.Button, onClick = onClick)
+    val touch = remember { MutableInteractionSource() }
+    Box(Modifier.size(44.dp).clickable(touch, null, role = Role.Button, onClick = onClick)
         .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { onClick(); true } },
-        contentAlignment = Alignment.Center) { Glyph(glyph, colors.onKey, size = 22.dp) }
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(MarkHeight).clip(CircleShape).background(colors.special).indication(touch, LocalIndication.current),
+            contentAlignment = Alignment.Center) { Glyph(glyph, colors.onKey, size = 20.dp) }
+    }
 }
 
 @Composable private fun Tool(glyph: Glyph?, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = LocalKeyboardColors.current
-    Box(modifier.height(44.dp).padding(horizontal = 1.dp).clip(RoundedCornerShape(14.dp)).background(if (on) colors.tint else Color.Transparent)
-        .clickable(role = Role.Button, onClick = onClick)
+    val touch = remember { MutableInteractionSource() }
+    Box(modifier.height(44.dp).clickable(touch, null, role = Role.Button, onClick = onClick)
         .clearAndSetSemantics { contentDescription = label; role = Role.Button; selected = on; onClick { onClick(); true } },
         contentAlignment = Alignment.Center) {
-        val ink = if (on) colors.onTint else colors.onKey
-        if (glyph != null) Glyph(glyph, ink) else FixedText("123", 14.dp, ink, FontWeight.Bold)
+        Box(Modifier.widthIn(max = 52.dp).fillMaxWidth().padding(horizontal = 3.dp).height(MarkHeight).clip(RoundedCornerShape(12.dp))
+            .background(if (on) colors.tint else Color.Transparent).indication(touch, LocalIndication.current), contentAlignment = Alignment.Center) {
+            val ink = if (on) colors.onTint else colors.onKey
+            if (glyph != null) Glyph(glyph, ink) else FixedText("123", 14.dp, ink, FontWeight.Bold)
+        }
     }
 }
 
@@ -474,12 +488,14 @@ internal fun actionGlyph(label: String): Glyph = when (label) {
         // Changing the shown suggestion invalidates the old touch target, including
         // a pointer that was already down when the editor or strip changed.
         key(generation, strip, index) {
-            Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp))
-                .then(if (chip == null) Modifier else Modifier.clickable(role = Role.Button) { handler.choose(index, generation, strip) }
-                    .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(index, generation, strip); true } })
-                .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+            val touch = remember { MutableInteractionSource() }
+            Box(Modifier.weight(1f).height(44.dp)
+                .then(if (chip == null) Modifier else Modifier.clickable(touch, null, role = Role.Button) { handler.choose(index, generation, strip) }
+                    .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(index, generation, strip); true } }),
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().height(MarkHeight).clip(RoundedCornerShape(12.dp)).indication(touch, LocalIndication.current))
                 if (chip != null) Text(if (chip.kind == ChipKind.KEEP_TYPED) "“${chip.text}”" else chip.text.trimEnd(),
-                    Modifier.graphicsLayer { if (chip.kind == ChipKind.MAIN) { scaleX = pop.value; scaleY = pop.value; alpha = min(1f, pop.value * 1.4f - .4f) } },
+                    Modifier.padding(horizontal = 6.dp).graphicsLayer { if (chip.kind == ChipKind.MAIN) { scaleX = pop.value; scaleY = pop.value; alpha = min(1f, pop.value * 1.4f - .4f) } },
                     if (chip.kind == ChipKind.MAIN) colors.accent else colors.onKey, fontSize = 17.sp,
                     fontWeight = if (chip.kind == ChipKind.MAIN) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)

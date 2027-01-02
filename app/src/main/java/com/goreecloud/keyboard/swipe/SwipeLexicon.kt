@@ -7,7 +7,8 @@ import java.util.Locale
 
 /** A word as it is written, the letters a finger passes for it, and how common it is (1 to 255). */
 internal data class SwipeWord(val word: String, val frequency: Int) {
-    val keys: String = word.lowercase(Locale.ROOT).filter { it in 'a'..'z' }
+    /** Most words are their own keys. Sharing the text halves what the list takes in memory. */
+    val keys: String = if (word.all { it in 'a'..'z' }) word else word.lowercase(Locale.ROOT).filter { it in 'a'..'z' }
 }
 
 /** Bounded, read-only word list. A malformed list is refused as a whole. */
@@ -22,15 +23,15 @@ internal class SwipeLexicon(val words: List<SwipeWord>) {
     }
 
     companion object {
-        const val MAX_WORDS = 80_000
+        const val MAX_WORDS = 200_000
         const val MAX_WORD = 24
-        const val MAX_BYTES = 2 * 1024 * 1024
+        const val MAX_BYTES = 4 * 1024 * 1024
         const val ASSET = "lexicon/en_US.tsv"
         private val VALID = Regex("[A-Za-z]+(?:'[A-Za-z]+)*'?")
 
         /** Lines are `word<TAB>frequency`; lines starting with `#` describe the source. */
         fun read(input: InputStream): SwipeLexicon {
-            val words = ArrayList<SwipeWord>(50_000)
+            val words = ArrayList<SwipeWord>(120_000)
             var size = 0
             BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
                 while (true) {

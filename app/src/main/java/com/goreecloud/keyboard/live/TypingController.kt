@@ -105,7 +105,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         val before = nearby() ?: return false
         val typed = wordAtEnd(before)
         if (typed.isEmpty() || insideWord(port)) return false
-        val better = words?.fix(typed, sentenceStart(before.dropLast(typed.length))) ?: return false
+        val better = words?.fix(typed, sentenceStart(before.dropLast(typed.length)), fits(before, typed)) ?: return false
         if (!port.replaceBefore(typed.length, better + text)) return false
         forget()
         fixed = Fixed(typed, better, text)
@@ -138,7 +138,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
             before.length >= 2 && before.last() == ' ' && before[before.length - 2].isLetterOrDigit()
         val typed = if (before == null || doubled || swiped != null || port.hasSelection()) "" else wordAtEnd(before)
         val better = if (rules.fix && typed.isNotEmpty() && !insideWord(port))
-            words?.fix(typed, sentenceStart(before.orEmpty().dropLast(typed.length))) else null
+            words?.fix(typed, sentenceStart(before.orEmpty().dropLast(typed.length)), fits(before.orEmpty(), typed)) else null
         val done = when {
             doubled -> port.replaceBefore(1, ". ")
             better != null -> port.replaceBefore(typed.length, "$better ")
@@ -343,11 +343,16 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         }
         if (insideWord(port)) return emptyList()
         val helper = words ?: return emptyList()
-        val better = if (rules.fix) helper.fix(typed, sentenceStart(before.dropLast(typed.length))) else null
-        val others = helper.suggest(typed, 3).filter { it != better }
+        val fits = fits(before, typed)
+        val better = if (rules.fix) helper.fix(typed, sentenceStart(before.dropLast(typed.length)), fits) else null
+        val others = helper.suggest(typed, 3, fits).filter { it != better }
         return if (better != null) listOf(typed.chip(), Chip(better, ChipKind.MAIN), others.getOrNull(0).chip())
             else listOf(others.getOrNull(1).chip(), Chip(typed, ChipKind.MAIN), others.getOrNull(0).chip())
     }
+
+    /** How well words fit after the text before the unfinished word [typed]. Nothing when next words are off. */
+    private fun fits(before: String, typed: String): Map<String, Double> =
+        if (rules.predict && rules.prose) NextWordEngine.fits(nextWords, before.dropLast(typed.length)) else emptyMap()
 
     private fun String?.chip(): Chip? = this?.let { Chip(it, ChipKind.WORD) }
     private fun endsWith(text: String): Boolean = nearby(text.length) == text && editor()?.hasSelection() == false

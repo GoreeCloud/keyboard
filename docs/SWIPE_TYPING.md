@@ -10,13 +10,13 @@ offline, and uses no proprietary library.
 
 - **Private:** it is a pure calculation. It keeps, logs and sends nothing, and it never learns.
 - **Never in private or number fields:** the keyboard must not collect a path there at all. Unit tests and the emulator test check this.
-- **Bounded:** at most 80,000 words, 4,096 points and 8 results. An unusable path gives no result.
+- **Bounded:** at most 200,000 words, 4,096 points and 8 results. An unusable path gives no result.
 - **Same path, different words:** "to" and "too", or "swiping" and "sweeping", look identical to a swipe. The more common word is written and the other is offered.
 
 ## Word list
 
-50,000 US English words with frequencies, from the Android Open Source Project under the Apache License 2.0.
-`scripts/build_english_lexicon.py` rebuilds the file from a source pinned by checksum. Words that the source marks as offensive, and a few that it misses, are left out.
+114,000 US English words with frequencies, from the Android Open Source Project under the Apache License 2.0.
+`scripts/build_english_lexicon.py` rebuilds the file from a source pinned by checksum. Words that the source marks as offensive, and others that it misses, are left out.
 The source is from 2014, so the script adds everyday, family and newer words, with estimated frequencies.
 
 ## Measured
@@ -47,7 +47,7 @@ Suggestion clicks bind the displayed strip and active editor generation. The nat
 
 ## Live contextual language candidate
 
-When the person turns next words on, the original bounded phrase table is displayed after whitespace in eligible English prose. Explicit acceptance inserts the suggested word and a space. The existing swipe decoder admits geometric candidates first; a maximum 0.35 context-score bonus only re-ranks those candidates. Grammar suggestions are limited to eight subject/verb patterns in short initial context, are never automatic, and use existing correction undo after explicit acceptance. Private and no-suggestions fields do not receive prediction/grammar; no context is persisted or transmitted. Prediction and grammar have separate settings. This is a heuristic baseline, not measured parity with Gboard or Samsung.
+When the person turns next words on, the original bounded phrase table is displayed after whitespace in eligible English prose. Explicit acceptance inserts the suggested word and a space. The existing swipe decoder admits geometric candidates first; the sentence only re-ranks those candidates. Grammar suggestions are never automatic and use existing correction undo after explicit acceptance. Private and no-suggestions fields do not receive prediction/grammar; no context is persisted or transmitted. Prediction and grammar have separate settings. This is a heuristic baseline, not measured parity with Gboard or Samsung.
 
 The editing toolbar that was part of this candidate was taken out. The approved editing panel replaces it.
 
@@ -62,3 +62,18 @@ The editing toolbar that was part of this candidate was taken out. The approved 
 ## Editing panel
 
 `EditPanel` draws the approved panel, and `KeyboardService.edit` does the work. Cursor keys are sent to the text box as key events, with Shift held while selecting. Cut, copy, paste and select all use Android's own editor actions. The keyboard never reads Android's clipboard itself; the text box does, when the person taps Paste. The panel does not exist in private, number and unknown boxes.
+
+## The sentence helps with every word
+
+`NextWordEngine.fits` turns the counted lists into a weight for each word that often follows. One list serves four uses: next words, half-typed words, fixes and swipes. It can only change the order of words that already fit the letters or the finger's path.
+
+Each weight was chosen on about 6,000 words in sentences that were kept apart. Before and after:
+
+| Use | Without the sentence | With it |
+| --- | --- | --- |
+| Right word among two, after 1, 2 and 3 letters | 14%, 17%, 32% | 45%, 43%, 44% |
+| Simulated typing mistake fixed correctly | 84% | 88% |
+| Simulated normal swipe right at once | 92.4% | 93.7% |
+| Simulated sloppy swipe right at once | 81.7% | 84.9% |
+
+Larger weights measured slightly better still. They were not used, because real messages differ from these sentences. Everything here is simulated; a real hand can do better or worse.

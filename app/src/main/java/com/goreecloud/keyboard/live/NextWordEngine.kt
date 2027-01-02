@@ -45,7 +45,8 @@ internal class NextWordList private constructor(private val bytes: ByteArray, pr
         const val MAX_BYTES = 2 * 1024 * 1024
         private const val TAB = '\t'.code
         private const val NEW_LINE = '\n'.code
-        private val LINE = Regex("[a-z]+(?:'[a-z]+)*(?: [a-z]+(?:'[a-z]+)*)?\t[A-Za-z]+(?:'[A-Za-z]+)*(?: [A-Za-z]+(?:'[A-Za-z]+)*){0,2}")
+        private const val WORD = "[A-Za-z]+(?:'[A-Za-z]+)*"
+        private val LINE = Regex("(?:\\^|[a-z]+(?:'[a-z]+)*(?: [a-z]+(?:'[a-z]+)*)?)\t$WORD(?:_$WORD){0,2}(?: $WORD(?:_$WORD){0,2}){0,31}")
 
         /** Lines are `context<TAB>words`, sorted; lines starting with `#` describe the source. A malformed list is refused as a whole. */
         fun read(input: InputStream): NextWordList {
@@ -75,18 +76,49 @@ internal class NextWordList private constructor(private val bytes: ByteArray, pr
 /** Looks only at the one or two plain words right before the cursor. Anything else gives no words. */
 internal object NextWordEngine {
     const val CONTEXT_LIMIT = 48
+    const val SHOWN = 3
+    private const val START = "^"
+    private const val LONG = 24
     private val token = Regex("[A-Za-z]+(?:'[A-Za-z]+)*")
     private val spaces = Regex(" +")
+    private val SENTENCE_END = Regex("[A-Za-z'][.!?]+ +$")
 
     fun predict(list: NextWordList?, before: String): List<String> {
         if (list == null || before.length !in 2..CONTEXT_LIMIT || before.last() != ' ') return emptyList()
+        if (SENTENCE_END.containsMatchIn(before)) return list.after(START).take(SHOWN).map { it.replaceFirstChar(Char::uppercaseChar) }
+        val (prior, last) = context(before) ?: return emptyList()
+        return prior?.let { list.after("$it $last") }.orEmpty().ifEmpty { list.after(last) }.take(SHOWN).map { it.replace('_', ' ') }
+    }
+
+    /**
+     * How well each word fits after [before], from 0 to about 1.5. Words that are not in the map are simply unknown here, not wrong.
+     * It ranks what a finger or a few letters could mean. It never adds a word by itself.
+     */
+    fun fits(list: NextWordList?, before: String): Map<String, Double> {
+        if (list == null || before.length !in 2..CONTEXT_LIMIT || before.last() != ' ') return emptyMap()
+        val found = HashMap<String, Double>()
+        fun add(words: List<String>, weight: (Int) -> Double) = words.filter { '_' !in it }.forEachIndexed { index, word ->
+            val key = word.lowercase(Locale.ROOT)
+            found[key] = maxOf(found[key] ?: 0.0, weight(index))
+        }
+        if (SENTENCE_END.containsMatchIn(before)) add(list.after(START)) { 1.0 - it / LONG.toDouble() }
+        else {
+            val (prior, last) = context(before) ?: return emptyMap()
+            add(list.after(last)) { 1.0 - it * .8 / LONG }
+            if (prior != null) add(list.after("$prior $last")) { 1.5 - it * .15 }
+        }
+        return found
+    }
+
+    /** The word before the cursor and the one before it, when both are plain words of the same sentence. */
+    private fun context(before: String): Pair<String?, String>? {
         val line = before.substring(before.lastIndexOf('\n') + 1).replace('’', '\'')
         // The window can begin in the middle of a word. Such a piece is never used.
         val whole = if (before.length == CONTEXT_LIMIT && line.length == before.length) line.substringAfter(' ') else line
         val words = whole.trim(' ').split(spaces)
-        val last = words.last().takeIf(token::matches)?.lowercase(Locale.ROOT) ?: return emptyList()
+        val last = words.last().takeIf(token::matches)?.lowercase(Locale.ROOT) ?: return null
         // A word that ends with a mark belongs to the sentence or the part before.
         val prior = words.getOrNull(words.lastIndex - 1)?.takeIf(token::matches)?.lowercase(Locale.ROOT)
-        return prior?.let { list.after("$it $last") }.orEmpty().ifEmpty { list.after(last) }
+        return prior to last
     }
 }

@@ -24,7 +24,7 @@ Multilingual typing, voice, handwriting, AI, sync, widgets and ecosystem connect
 
 ## Owner-local updates
 
-Development version 0.1.2-dev (versionCode 3) is not a release. Hosted debug certificates are not durable signing identities. Use a separately provisioned, recovered owner development key and the [read-only upgrade preflight and signing procedure](docs/DEVELOPMENT_SIGNING.md); do not bypass Android update-signature enforcement or remove existing user data. No device update is implied.
+Development version 0.1.3-dev (versionCode 4) is not a release. Hosted debug certificates are not durable signing identities. Use a separately provisioned, recovered owner development key and the [read-only upgrade preflight and signing procedure](docs/DEVELOPMENT_SIGNING.md); do not bypass Android update-signature enforcement or remove existing user data. No device update is implied.
 
 ## License
 

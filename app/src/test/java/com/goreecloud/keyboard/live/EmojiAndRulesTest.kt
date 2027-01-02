@@ -55,8 +55,9 @@ class EmojiAndRulesTest {
     @Test fun ownWordsAndTopicsCanBeSwipedAndAreKept() {
         val base = SwipeLexicon(listOf(com.goreecloud.keyboard.swipe.SwipeWord("the", 222), com.goreecloud.keyboard.swipe.SwipeWord("Smith", 90)))
         val all = TypingData.withPersonal(base, setOf("goree", "smith"), setOf("proxmox", "the"))
-        assertEquals(mapOf("the" to 222, "goree" to 170, "Smith" to 170, "proxmox" to 100), all.words.associate { it.word to it.frequency })
-        assertNull(WordHelper(all).fix("goree")); assertEquals("Smith", WordHelper(all).fix("smith"))
+        assertEquals(mapOf("the" to 222, "goree" to 170, "Smith" to 170, "smith" to 169, "proxmox" to 100), all.words.associate { it.word to it.frequency })
+        assertNull(WordHelper(all).fix("goree")); assertNull("saved in small letters", WordHelper(all).fix("smith")); assertEquals("Smith", WordHelper(all).suggest("smith").first())
+        assertEquals("Smith", WordHelper(TypingData.withPersonal(base, setOf("Smith"), emptySet())).fix("smith"))
         assertTrue(base === TypingData.withPersonal(base, emptySet(), emptySet()))
     }
 

@@ -21,17 +21,20 @@ class DictionaryCatalogTest {
         assertTrue(engine.suggest("goreec").isEmpty())
         assertTrue(engine.suggest("goreeclod",true).none{it.word=="goreecloud"})
     }
-    @Test fun rejectsInvalidWordsAndNormalizesExplicitInput() {
-        assertEquals(setOf("homelab"),DictionaryCatalog.add(emptySet(),"HomeLab"))
-        for(word in listOf("","two words","a1","a@b","é","x".repeat(25)))
+    @Test fun rejectsInvalidWordsAndKeepsCapitals() {
+        assertEquals(setOf("HomeLab"),DictionaryCatalog.add(emptySet()," HomeLab "))
+        assertEquals("capitals count",setOf("HomeLab","homelab"),DictionaryCatalog.add(setOf("HomeLab"),"homelab"))
+        assertEquals(setOf("HomeLab"),DictionaryCatalog.add(setOf("HomeLab"),"HomeLab"))
+        assertEquals(setOf("O'Brien"),DictionaryCatalog.add(emptySet(),"O\u2019Brien"))
+        for(word in listOf("","two words","a1","a@b","é","'tis","x".repeat(25)))
             assertNull(DictionaryCatalog.add(emptySet(),word))
     }
     @Test fun personalCodecRoundTripAndRejectsCorruption() {
-        val words=setOf("goreecloud","homelab")
+        val words=setOf("GoreeCloud","homelab","HomeLab","O'Brien")
         val b=PersonalDictionaryCodec.encode(words)
         assertEquals(words,PersonalDictionaryCodec.decode(b))
         assertThrows(Exception::class.java){PersonalDictionaryCodec.decode(b+byteArrayOf(0))}
         assertThrows(Exception::class.java){PersonalDictionaryCodec.decode(b.copyOf(b.size-1))}
-        assertThrows(Exception::class.java){PersonalDictionaryCodec.encode(setOf("Mixed"))}
+        assertThrows(Exception::class.java){PersonalDictionaryCodec.encode(setOf("two words"))}
     }
 }

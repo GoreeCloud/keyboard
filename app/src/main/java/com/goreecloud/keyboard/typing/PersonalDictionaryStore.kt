@@ -24,7 +24,7 @@ internal class PersonalDictionaryStore(context: Context) {
 }
 internal object PersonalDictionaryCodec {
     fun encode(words: Set<String>): ByteArray {
-        require(words.size <= DictionaryCatalog.MAX_PERSONAL && words.all { DictionaryCatalog.normalize(it) == it })
+        require(words.size <= DictionaryCatalog.MAX_PERSONAL && words.all { DictionaryCatalog.own(it) == it })
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             out.writeInt(1); out.writeInt(words.size)
@@ -38,7 +38,7 @@ internal object PersonalDictionaryCodec {
         require(count in 0..DictionaryCatalog.MAX_PERSONAL)
         val words = List(count) { input.readUTF() }
         require(input.read() == -1 && words.distinct().size == count &&
-            words.all { DictionaryCatalog.normalize(it) == it })
+            words.all { DictionaryCatalog.own(it) == it })
         words.toSet()
     }
 }

@@ -3,7 +3,32 @@ package com.goreecloud.keyboard.clipboard
 import java.util.UUID
 import java.util.Locale
 
-internal enum class ClipColor { NONE, RED, AMBER, GREEN, BLUE, PURPLE }
+internal enum class ClipColor {
+    NONE, RED, AMBER, GREEN, BLUE, PURPLE;
+
+    companion object {
+        private val LINK = Regex("(?i)(?:https?://|www\\.)\\S+|[a-z0-9][a-z0-9-]*(?:\\.[a-z0-9-]+)*\\.(?:com|org|net|gov|edu|io|dev|app|us|me|tv|co)(?:/\\S*)?")
+        private val MAIL = Regex("[^\\s@]{1,64}@[^\\s@]+\\.[^\\s@]+")
+        private val PHONE = Regex("\\+?[0-9(][0-9 ().-]{6,18}[0-9]")
+        private val NUMBER = Regex("[-+]?[$€£]?[0-9][0-9 .,:/%-]*")
+
+        /**
+         * The color that a copied text starts with, by what it is: blue for a link, green for a phone number or e-mail
+         * address, amber for other numbers and purple for words. Red is never given by itself. The person can change it.
+         */
+        fun of(text: String): ClipColor {
+            val short = text.trim()
+            if (short.length > 2_000) return PURPLE
+            val digits = short.count { it in '0'..'9' }
+            return when {
+                LINK.matches(short) -> BLUE
+                MAIL.matches(short) || digits in 7..15 && ',' !in short && '/' !in short && PHONE.matches(short) -> GREEN
+                NUMBER.matches(short) -> AMBER
+                else -> PURPLE
+            }
+        }
+    }
+}
 internal enum class ClipView { ALL, RECENT, PINNED }
 internal enum class ClipSort(val label: String) {
     MANUAL("Manual"), NEWEST("Newest first"), OLDEST("Oldest first"),
@@ -22,7 +47,7 @@ internal class SavedClip(
     override fun toString() = "SavedClip(redacted)"
 }
 
-/** Local, explicitly saved text only; ordering and labels are user-controlled. */
+/** Text that the person copied or saved, on this phone only. What is not pinned leaves after [TTL_MS]. */
 internal class ClipboardCollection(items: List<SavedClip> = emptyList()) {
     val items: List<SavedClip> = java.util.Collections.unmodifiableList(items.toList())
 
@@ -33,11 +58,36 @@ internal class ClipboardCollection(items: List<SavedClip> = emptyList()) {
     }
 
     fun active(now: Long) = ClipboardCollection(items.filter { it.pinned || it.expiresAt > now })
+    /** When the next item has to go, or null when nothing is waiting. */
+    fun nextExpiry(): Long? = items.filterNot { it.pinned }.minOfOrNull { it.expiresAt }
+
+    /**
+     * Takes in what was just copied. The same text again starts its ten minutes anew and keeps its color and title.
+     * When there is no room, the oldest item that is not pinned makes way; a pinned one never does.
+     */
+    fun capture(text: String, now: Long, id: String = UUID.randomUUID().toString()): ClipboardCollection? {
+        if (!validText(text) || !validId(id) || now <= 0 || now > Long.MAX_VALUE - TTL_MS) return null
+        val current = active(now).items
+        val same = current.firstOrNull { it.text == text }
+        if (same?.pinned == true) return ClipboardCollection(current)
+        if (same == null && current.any { it.id == id }) return null
+        val fresh = if (same == null) SavedClip(id, text, ClipColor.of(text), now + TTL_MS, createdAt = now)
+            else SavedClip(same.id, text, same.color, now + TTL_MS, same.title, now)
+        val kept = ArrayList(current.filter { it !== same })
+        kept.add(0, fresh)
+        while (kept.size > MAX_ITEMS || kept.sumOf { it.text.length } > MAX_TOTAL) {
+            val oldest = kept.filter { !it.pinned && it !== fresh }.minByOrNull { it.createdAt } ?: return null
+            kept.remove(oldest)
+        }
+        return ClipboardCollection(kept)
+    }
+
     fun add(text: String, now: Long, id: String = UUID.randomUUID().toString()): ClipboardCollection? {
         if (!validText(text) || !validId(id) || now <= 0 || now > Long.MAX_VALUE - TTL_MS) return null
         val current = active(now)
-        if (current.items.any { it.text == text || it.id == id } || current.items.size >= MAX_ITEMS) return null
-        return ClipboardCollection(listOf(SavedClip(id, text, ClipColor.NONE, now + TTL_MS, createdAt = now)) + current.items)
+        if (current.items.any { it.text == text || it.id == id } || current.items.size >= MAX_ITEMS ||
+            current.items.sumOf { it.text.length } + text.length > MAX_TOTAL) return null
+        return ClipboardCollection(listOf(SavedClip(id, text, ClipColor.of(text), now + TTL_MS, createdAt = now)) + current.items)
     }
 
     fun visible(view: ClipView, sort: ClipSort, query: String = "", color: ClipColor? = null): List<SavedClip> {
@@ -94,10 +144,14 @@ internal class ClipboardCollection(items: List<SavedClip> = emptyList()) {
     override fun toString() = "ClipboardCollection(count=${items.size})"
 
     companion object {
-        const val MAX_ITEMS = 30
-        const val MAX_CHARS = 4096
+        const val MAX_ITEMS = 50
+        const val MAX_CHARS = 20_000
+        /** Keeps the encrypted file within its limit, even when every character needs three bytes. */
+        const val MAX_TOTAL = 150_000
         const val MAX_TITLE = 80
-        const val TTL_MS = 24L * 60 * 60 * 1000
+        const val TTL_MS = 10L * 60 * 1000
+        /** The first file format had no time of creation. Its items lived for a day. */
+        const val FIRST_TTL_MS = 24L * 60 * 60 * 1000
         fun validId(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
         private fun wellFormed(text: String) = text.toByteArray(Charsets.UTF_8).toString(Charsets.UTF_8) == text
         fun validText(text: String) = text.isNotBlank() && text.length <= MAX_CHARS &&

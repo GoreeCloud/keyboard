@@ -85,14 +85,23 @@ internal object TypingData {
 
     internal fun withPersonal(list: SwipeLexicon, own: Set<String>, extra: Set<String>): SwipeLexicon {
         if (own.isEmpty() && extra.isEmpty()) return list
-        val raised = own.associateWith { OWN_FREQUENCY }
-        val known = HashSet<String>()
-        val kept = list.words.map { word ->
+        val saved = own.groupBy { it.lowercase() }
+        val known = HashSet<String>(list.words.size * 2)
+        val kept = list.words.flatMap { word ->
             val lower = word.word.lowercase()
             known += lower
-            raised[lower]?.let { SwipeWord(word.word, maxOf(it, word.frequency)) } ?: word
+            val forms = saved[lower] ?: return@flatMap listOf(word)
+            // "hope" stays an ordinary word when someone saves the name "Hope": the name comes second.
+            if (word.word == lower) listOf(if (lower in forms) SwipeWord(lower, maxOf(OWN_FREQUENCY, word.frequency)) else word) +
+                forms.filter { it != lower }.map { SwipeWord(it, (word.frequency - 1).coerceIn(1, OWN_FREQUENCY)) }
+            // A name saved in small letters stands beside the name in the list: earlier versions dropped the capitals.
+            else if (lower in forms) listOf(SwipeWord(word.word, maxOf(OWN_FREQUENCY, word.frequency))) +
+                forms.filter { it != word.word }.map { SwipeWord(it, OWN_FREQUENCY - 1) }
+            // Otherwise the person's way of writing it replaces the one in the list.
+            else forms.map { SwipeWord(it, maxOf(OWN_FREQUENCY, word.frequency)) }
         }
-        val added = (own + extra).filter { it.lowercase() !in known }.map { SwipeWord(it, raised[it] ?: EXTRA_FREQUENCY) }
+        val added = own.filter { it.lowercase() !in known }.map { SwipeWord(it, OWN_FREQUENCY) } +
+            extra.filter { it.lowercase() !in known && it.lowercase() !in saved }.map { SwipeWord(it, EXTRA_FREQUENCY) }
         return SwipeLexicon((kept + added).sortedByDescending { it.frequency })
     }
 
