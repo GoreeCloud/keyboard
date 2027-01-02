@@ -141,6 +141,7 @@ class SurfaceTest {
         assertEquals(chosen, KeyboardSettings.read(KeyboardSettings.write(chosen)))
         assertEquals(KeyboardChoices(), KeyboardSettings.read(mapOf("height" to 900, "accent" to "PINK", "swipe" to "yes", "look" to 3)))
         assertEquals(KeyboardChoices(), KeyboardSettings.read(emptyMap<String, Any>()))
-        assertFalse("next words start switched off", KeyboardChoices().predict)
+        assertTrue("an unchosen value of an older test build does not count", KeyboardSettings.read(mapOf("predict" to false)).predict)
+        assertFalse(KeyboardSettings.read(mapOf("nextWords" to false)).predict)
     }
 }

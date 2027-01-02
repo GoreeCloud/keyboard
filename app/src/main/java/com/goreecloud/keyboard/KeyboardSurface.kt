@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -66,7 +67,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal enum class Panel { NONE, EMOJI, EMOJI_SEARCH, SAVED }
+internal enum class Panel { NONE, EMOJI, EMOJI_SEARCH, SAVED, EDIT }
 
 /** One saved item as the keyboard shows it. The text leaves memory when the panel closes. */
 internal class PanelClip(val title: String, val text: String, val color: Color, val pinned: Boolean)
@@ -88,6 +89,11 @@ internal data class KeyboardScreen(
     val recent: List<String> = emptyList(),
     val saved: SavedState = SavedState.Loading,
     val offerSwitch: Boolean = false,
+    /** The tools are shown although there are words to suggest. */
+    val toolsOpen: Boolean = false,
+    val hasSelection: Boolean = false,
+    /** In the editing panel: the arrows select instead of only moving. */
+    val selecting: Boolean = false,
     /** Rises each time the keyboard opens. */
     val opened: Int = 0,
 )
@@ -102,6 +108,8 @@ internal interface KeyboardHandler {
     fun endDeleteWords()
     fun choose(index: Int, generation: Long, expected: Strip)
     fun panel(panel: Panel)
+    fun toggleTools(generation: Long)
+    fun edit(generation: Long, tool: EditorTool)
     fun emoji(text: String)
     fun paste(clip: PanelClip)
     fun settings()
@@ -199,6 +207,8 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
                 Text("This text box does not accept typing from a keyboard.", Modifier.padding(16.dp), colors.soft, fontSize = 15.sp)
             } else if (screen.panel == Panel.EMOJI || screen.panel == Panel.SAVED) {
                 KeyboardPanel(screen, handler, keysHeight, keyHeight)
+            } else if (screen.panel == Panel.EDIT) {
+                EditPanel(screen, handler, keysHeight)
             } else {
                 Box(Modifier.padding(start = left).size(keyWidth, keysHeight).pointerInput(tracker) {
                     coroutineScope {
@@ -375,7 +385,7 @@ private fun padExtras(policy: EditorPolicy): List<String> = when (policy.layout)
     }
 }
 
-private fun actionGlyph(label: String): Glyph = when (label) {
+internal fun actionGlyph(label: String): Glyph = when (label) {
     "Search" -> Glyph.SEARCH
     "Send" -> Glyph.SEND
     "Done" -> Glyph.DONE
@@ -394,6 +404,7 @@ private fun actionGlyph(label: String): Glyph = when (label) {
     val colors = LocalKeyboardColors.current
     Row(Modifier.fillMaxWidth().height(StripHeight), verticalAlignment = Alignment.CenterVertically) {
         val policy = screen.session.policy
+        val words = screen.panel == Panel.NONE && screen.strip.chips.any { it != null }
         when {
             policy.privateField -> {
                 Row(Modifier.weight(1f).padding(horizontal = 10.dp).clearAndSetSemantics {
@@ -405,8 +416,10 @@ private fun actionGlyph(label: String): Glyph = when (label) {
                 if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
             }
             screen.panel == Panel.EMOJI_SEARCH -> EmojiSearchRow(screen, handler)
-            screen.panel == Panel.NONE && screen.strip.chips.any { it != null } ->
+            words && !screen.toolsOpen -> {
+                SwitchButton(Glyph.OPEN_SMALL, "Show the tools") { handler.toggleTools(screen.session.generation) }
                 Chips(screen.strip, screen.session.generation, handler, moving)
+            }
             policy.layout != Layout.TEXT -> {
                 Spacer(Modifier.weight(1f))
                 if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
@@ -414,8 +427,10 @@ private fun actionGlyph(label: String): Glyph = when (label) {
             }
             else -> {
                 val each = Modifier.weight(1f)
+                if (words) SwitchButton(Glyph.CARET_LEFT, "Show the words") { handler.toggleTools(screen.session.generation) }
                 Tool(Glyph.EMOJI, "Emoji", screen.panel == Panel.EMOJI, each) { handler.panel(if (screen.panel == Panel.EMOJI) Panel.NONE else Panel.EMOJI) }
                 Tool(Glyph.SAVED, "Saved items", screen.panel == Panel.SAVED, each) { handler.panel(if (screen.panel == Panel.SAVED) Panel.NONE else Panel.SAVED) }
+                Tool(Glyph.CURSOR, "Edit", screen.panel == Panel.EDIT, each) { handler.panel(if (screen.panel == Panel.EDIT) Panel.NONE else Panel.EDIT) }
                 Tool(Glyph.HAND, "One-handed", choices.hand != Hand.OFF, each) {
                     KeyboardSettings.change { it.copy(hand = if (it.hand == Hand.OFF) Hand.RIGHT else Hand.OFF) }
                 }
@@ -425,6 +440,14 @@ private fun actionGlyph(label: String): Glyph = when (label) {
             }
         }
     }
+}
+
+/** Leads from the words to the tools and back, so that neither hides the other. */
+@Composable private fun SwitchButton(glyph: Glyph, label: String, onClick: () -> Unit) {
+    val colors = LocalKeyboardColors.current
+    Box(Modifier.size(44.dp).clip(CircleShape).background(colors.special).clickable(role = Role.Button, onClick = onClick)
+        .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { onClick(); true } },
+        contentAlignment = Alignment.Center) { Glyph(glyph, colors.onKey, size = 22.dp) }
 }
 
 @Composable private fun Tool(glyph: Glyph?, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {

@@ -36,6 +36,8 @@ internal object TypingData {
         private set
     var decoder: SwipeDecoder? = null
         private set
+    var nextWords: NextWordList? = null
+        private set
     var ready by mutableStateOf(false)
         private set
 
@@ -49,6 +51,9 @@ internal object TypingData {
                 val finder = SwipeDecoder(list, SwipeLayout.qwerty())
                 val helper = WordHelper(list)
                 main.post { lexicon = list; decoder = finder; words = helper; ready = true; personalWords(app) }
+                // Last, because typing help works without it.
+                val next = runCatching { app.assets.open(NextWordList.ASSET).use(NextWordList::read) }.getOrNull()
+                main.post { nextWords = next }
             }
         } else if (personal == null) personalWords(app)
     }

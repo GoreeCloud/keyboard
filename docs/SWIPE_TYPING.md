@@ -49,11 +49,16 @@ Suggestion clicks bind the displayed strip and active editor generation. The nat
 
 When the person turns next words on, the original bounded phrase table is displayed after whitespace in eligible English prose. Explicit acceptance inserts the suggested word and a space. The existing swipe decoder admits geometric candidates first; a maximum 0.35 context-score bonus only re-ranks those candidates. Grammar suggestions are limited to eight subject/verb patterns in short initial context, are never automatic, and use existing correction undo after explicit acceptance. Private and no-suggestions fields do not receive prediction/grammar; no context is persisted or transmitted. Prediction and grammar have separate settings. This is a heuristic baseline, not measured parity with Gboard or Samsung.
 
-The editing toolbar that was part of this candidate is taken out until its drawing is approved.
+The editing toolbar that was part of this candidate was taken out. The approved editing panel replaces it.
 
 ## January 1, 2027 — punctuation and everyday words
 
 - **Our own space:** a tapped suggestion adds a space. `. , ? !` take its place, and one press of space is absorbed. The controller remembers the exact text it wrote and checks that it is still there. A space that the person typed is never taken.
 - **Fixes before punctuation:** the same rules as before a space: nothing in private, number, address or no-suggestions boxes, no names inside a sentence, no codes or paths. Delete restores the exact text. A letter, digit or slash straight after the full stop or colon restores it too.
 - **Everyday words:** `scripts/build_english_lexicon.py` adds them with estimated frequencies. Short forms such as "pls" are ranked below the level at which a word can replace another one.
-- **Next words** are off at first. Without them, swipe results are not re-ranked by context either.
+- **Next words:** `NextWordList` holds counted words for one or two words before the cursor, as one sorted block of bytes. `NextWordEngine` looks only at plain words right before the cursor, never at a word that the 48-character window cut off, and gives nothing after a mark, a link or a number. Without next words, swipe results are not re-ranked by context either.
+- **What the measurement does not show:** Tatoeba's sentences are examples for language learners. Real messages differ, so the real rate on a phone is unknown.
+
+## Editing panel
+
+`EditPanel` draws the approved panel, and `KeyboardService.edit` does the work. Cursor keys are sent to the text box as key events, with Shift held while selecting. Cut, copy, paste and select all use Android's own editor actions. The keyboard never reads Android's clipboard itself; the text box does, when the person taps Paste. The panel does not exist in private, number and unknown boxes.

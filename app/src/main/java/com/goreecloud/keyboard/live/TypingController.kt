@@ -48,6 +48,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
 
     var words: WordHelper? = null
     var decoder: SwipeDecoder? = null
+    var nextWords: NextWordList? = null
     var strip = Strip()
         private set
     private var rules = TypingRules()
@@ -247,7 +248,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         val decoded = decoder?.decode(path, SWIPE_CHOICES).orEmpty()
         val context = if (rules.readsNearby && rules.suggest && rules.predict && rules.prose && !port.hasSelection() &&
             port.after(1) == "") nearby() else null
-        val found = ContextualSwipe.rank(decoded, context).map { casing.apply(it.word) }.distinct()
+        val found = ContextualSwipe.rank(decoded, context, nextWords).map { casing.apply(it.word) }.distinct()
         if (found.isEmpty()) return false
         val previous = nearby(1)?.lastOrNull()
         val space = rules.prose && previous != null && !previous.isWhitespace() && previous !in NO_SPACE_AFTER
@@ -310,7 +311,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         val before = port.before(NextWordEngine.CONTEXT_LIMIT) ?: return emptyList()
         val after = port.after(1) ?: return emptyList()
         if (after.isNotEmpty()) return emptyList()
-        return NextWordEngine.predict(before)
+        return NextWordEngine.predict(nextWords, before)
     }
 
     private fun grammarPreview(): GrammarEdit? {

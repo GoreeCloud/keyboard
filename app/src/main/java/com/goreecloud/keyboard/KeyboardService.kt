@@ -6,6 +6,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -63,6 +64,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private var cursor = -1
     private var selected = false
     private var autoShift = false
+    /** The text box of this session: only its app, its number and its kind. */
+    private var editing: Triple<String?, Int, Int>? = null
     private var diagnosticAllowed = false
     private var view: ComposeView? = null
     private val typing = TypingController { currentInputConnection?.let(::Port) }
@@ -146,7 +149,12 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     override fun onEvaluateFullscreenMode() = false
 
     // From Android 13, the phone shows its own switch button below the keyboard.
-    private fun begin(info: EditorInfo?, opened: Boolean) {
+    private fun begin(info: EditorInfo?, opened: Boolean, restarting: Boolean) {
+        // Some apps start the same text box again after Undo or Paste. The editing panel must not close under the finger.
+        val box = info?.let { Triple(it.packageName, it.fieldId, it.inputType) }
+        val stays = restarting && box != null && box == editing && screen.panel == Panel.EDIT
+        val selecting = stays && screen.selecting
+        editing = box
         sequence++
         inputType = info?.inputType ?: 0
         cursor = info?.initialSelEnd ?: -1
@@ -161,9 +169,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         val rules = typingRules(inputType, policy, KeyboardSettings.choices)
         screen = KeyboardScreen(Session(sequence, policy, info != null, analyticsAllowed),
             helps = rules.swipe, emoji = screen.emoji, recent = screen.recent,
+            panel = if (stays && !policy.privateField && policy.layout == Layout.TEXT) Panel.EDIT else Panel.NONE, selecting = selecting,
             offerSwitch = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && shouldOfferSwitchingToNextInputMethod(), opened = screen.opened + if (opened) 1 else 0)
         TypingData.load(this)
         typing.words = TypingData.words
+        typing.nextWords = TypingData.nextWords
         typing.start(rules)
         settle()
         rhythm.configure(info, sequence)
@@ -175,6 +185,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         ModeDiagnostics.event(diagnosticAllowed, ModeTrace.END, sequence, session.mode)
         diagnosticAllowed = false
         sequence++
+        editing = null
         selected = false
         cursor = -1
         inputType = 0
@@ -185,11 +196,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
-        begin(attribute, opened = false)
+        begin(attribute, opened = false, restarting)
     }
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        begin(info, opened = !restarting)
+        begin(info, opened = !restarting, restarting)
     }
     override fun onFinishInputView(finishingInput: Boolean) {
         end()
@@ -216,7 +227,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
     /** Shows the suggestions and the capital that belong to the text at the cursor now. */
     private fun settle() {
-        if (typing.words !== TypingData.words) { typing.words = TypingData.words; typing.refresh() }
+        if (typing.words !== TypingData.words || typing.nextWords !== TypingData.nextWords) {
+            typing.words = TypingData.words; typing.nextWords = TypingData.nextWords; typing.refresh()
+        }
         val mode = session.mode
         var next = session
         if (session.policy.layout == Layout.TEXT && !mode.symbols && mode.letterCase != LetterCase.CAPS_LOCK && KeyboardSettings.choices.capitals) {
@@ -229,7 +242,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
                 next = session.copy(mode = mode.copy(letterCase = LetterCase.LOWER)); autoShift = false
             }
         }
-        screen = screen.copy(session = next, strip = typing.strip)
+        screen = screen.copy(session = next, strip = typing.strip, hasSelection = selected)
     }
 
     private fun recordUsage(feature: UsageFeature) {
@@ -264,6 +277,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private val handler = object : KeyboardHandler {
         override fun key(key: KeyBox) {
             if (!editable) return
+            // Typing goes on: the words come back.
+            if (screen.toolsOpen && key.kind != KeyKind.SHIFT && key.kind != KeyKind.MODE) screen = screen.copy(toolsOpen = false)
             if (screen.panel == Panel.EMOJI_SEARCH && search(key)) return
             when (key.kind) {
                 KeyKind.LETTER -> character(session.mode.character(key.id[0]))
@@ -310,17 +325,44 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             if (editable && valid(generation) && screen.panel == Panel.NONE) { typing.choose(index, expected); settle() }
         }
 
+        override fun toggleTools(generation: Long) {
+            if (valid(generation) && !session.policy.privateField && session.policy.layout == Layout.TEXT && screen.panel == Panel.NONE)
+                screen = screen.copy(toolsOpen = !screen.toolsOpen)
+        }
+
+        override fun edit(generation: Long, tool: EditorTool) {
+            if (!valid(generation) || !editable || session.policy.privateField || session.policy.layout != Layout.TEXT ||
+                screen.panel != Panel.EDIT) return
+            val connection = currentInputConnection ?: return
+            when (tool) {
+                EditorTool.LETTERS -> { panel(Panel.NONE); return }
+                EditorTool.SELECT -> { screen = screen.copy(selecting = !screen.selecting); return }
+                EditorTool.SPACE -> { typing.space(SystemClock.uptimeMillis()); stopSelecting(); settle(); return }
+                EditorTool.DELETE -> { stopSelecting(); delete(); return }
+                EditorTool.ACTION -> { stopSelecting(); this@KeyboardService.action(); return }
+                EditorTool.SELECT_ALL -> { connection.performContextMenuAction(android.R.id.selectAll); screen = screen.copy(selecting = true) }
+                EditorTool.CUT -> if (selected) { connection.performContextMenuAction(android.R.id.cut); stopSelecting() }
+                EditorTool.COPY -> if (selected) connection.performContextMenuAction(android.R.id.copy)
+                // Android's clipboard is read only here, by the text box itself, and only when the person asks.
+                EditorTool.PASTE -> { connection.performContextMenuAction(android.R.id.paste); stopSelecting() }
+                EditorTool.UNDO -> { press(connection, KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON); stopSelecting() }
+                else -> arrow(connection, tool)
+            }
+            typing.edited()
+            settle()
+        }
+
         override fun panel(panel: Panel) {
             if (!session.active || session.policy.privateField && panel != Panel.NONE) return
             secure(panel == Panel.SAVED)
-            screen = screen.copy(panel = panel, query = "", saved = SavedState.Loading)
+            screen = screen.copy(panel = panel, query = "", saved = SavedState.Loading, toolsOpen = false, selecting = false)
             when (panel) {
                 Panel.EMOJI, Panel.EMOJI_SEARCH -> {
                     if (screen.recent.isEmpty()) screen = screen.copy(recent = RecentEmoji.decode(recentStore.getString("recent", null)))
                     if (screen.emoji == null) screen = screen.copy(emoji = loadEmoji())
                 }
                 Panel.SAVED -> screen = screen.copy(saved = loadSaved())
-                Panel.NONE -> settle()
+                Panel.NONE, Panel.EDIT -> settle()
             }
         }
 
@@ -338,6 +380,43 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             startActivity(Intent(this@KeyboardService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         override fun switchKeyboard() { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
+    }
+
+    private fun stopSelecting() { screen = screen.copy(selecting = false) }
+
+    /**
+     * The text box moves its own cursor, so lines, emoji and right-to-left text behave as everywhere in that app.
+     * An arrow is not sent when the cursor cannot move: the app could take it as "go to the next box".
+     */
+    private fun arrow(connection: InputConnection, tool: EditorTool) {
+        val back = tool == EditorTool.LEFT || tool == EditorTool.UP || tool == EditorTool.WORD_LEFT || tool == EditorTool.LINE_START
+        if (!selected && (if (back) connection.getTextBeforeCursor(1, 0) else connection.getTextAfterCursor(1, 0)).isNullOrEmpty()) return
+        val code = when (tool) {
+            EditorTool.LEFT, EditorTool.WORD_LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+            EditorTool.RIGHT, EditorTool.WORD_RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+            EditorTool.UP -> KeyEvent.KEYCODE_DPAD_UP
+            EditorTool.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+            EditorTool.LINE_START -> KeyEvent.KEYCODE_MOVE_HOME
+            else -> KeyEvent.KEYCODE_MOVE_END
+        }
+        val word = if (tool == EditorTool.WORD_LEFT || tool == EditorTool.WORD_RIGHT) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0
+        if (!screen.selecting) return press(connection, code, word)
+        // Android's own text boxes look at the held key, others at the flag of the arrow.
+        val shift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        send(connection, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, shift)
+        press(connection, code, word or shift)
+        send(connection, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0)
+    }
+
+    private fun press(connection: InputConnection, code: Int, meta: Int) {
+        send(connection, KeyEvent.ACTION_DOWN, code, meta)
+        send(connection, KeyEvent.ACTION_UP, code, meta)
+    }
+
+    private fun send(connection: InputConnection, action: Int, code: Int, meta: Int) {
+        val now = SystemClock.uptimeMillis()
+        connection.sendKeyEvent(KeyEvent(now, now, action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+            KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE))
     }
 
     /** Keys go to the emoji search instead of the text box. False for keys that keep their usual meaning. */
