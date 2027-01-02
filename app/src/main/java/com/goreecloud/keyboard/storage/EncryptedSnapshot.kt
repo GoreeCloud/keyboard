@@ -18,7 +18,9 @@ internal class EncryptedSnapshot(context: Context, scope: Scope) {
     enum class Scope(val fileName: String, val alias: String, val aad: String) {
         CLIPBOARD("clipboard-studio-v1.bin", "goreecloud.keyboard.clipboard.studio.v1", "GoreeCloud Keyboard Clipboard Studio v1"),
         DICTIONARY("personal-words-v1.bin", "goreecloud.keyboard.personal.words.v1", "GoreeCloud Keyboard Personal Words v1"),
-        PACKS("dictionary-packs-v1.bin", "goreecloud.keyboard.dictionary.packs.v1", "GoreeCloud Keyboard Dictionary Packs v1")
+        PACKS("dictionary-packs-v1.bin", "goreecloud.keyboard.dictionary.packs.v1", "GoreeCloud Keyboard Dictionary Packs v1"),
+        SNIPPETS("snippets-v1.bin", "goreecloud.keyboard.snippets.v1", "GoreeCloud Keyboard Snippets v1"),
+        ONLINE("online-access-v1.bin", "goreecloud.keyboard.online.access.v1", "GoreeCloud Keyboard Online Access v1")
     }
     private val file = AtomicFile(File(context.noBackupFilesDir, scope.fileName))
     private val alias = scope.alias

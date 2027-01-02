@@ -140,6 +140,23 @@ internal class ClipboardCollection(items: List<SavedClip> = emptyList()) {
             else it.with(pinned = false, expiresAt = maxOf(it.createdAt, now).coerceAtMost(Long.MAX_VALUE - TTL_MS) + TTL_MS)
         })
     }
+    /** The person's own correction of an item. Its color and title stay when they were chosen. */
+    fun edit(id: String, text: String): ClipboardCollection? {
+        if (!validText(text) || items.any { it.id != id && it.text == text }) return null
+        val next = items.map {
+            if (it.id != id) it
+            else SavedClip(id, text, if (it.color == ClipColor.of(it.text)) ClipColor.of(text) else it.color, it.expiresAt,
+                if (it.title == autoTitle(it.text)) autoTitle(text) else it.title, it.createdAt, it.pinned)
+        }
+        return if (next.sumOf { it.text.length } > MAX_TOTAL) null else ClipboardCollection(next)
+    }
+    /** Adds the text of [id] below the text of [target]. One item remains. */
+    fun join(id: String, target: String): ClipboardCollection? {
+        val from = items.firstOrNull { it.id == id } ?: return null
+        val to = items.firstOrNull { it.id == target && it.id != id } ?: return null
+        return remove(id).edit(target, to.text + "\n" + from.text)
+    }
+    fun clearUnpinned() = ClipboardCollection(items.filter { it.pinned })
     fun remove(id: String) = ClipboardCollection(items.filterNot { it.id == id })
     override fun toString() = "ClipboardCollection(count=${items.size})"
 

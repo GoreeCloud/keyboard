@@ -1,6 +1,7 @@
 package com.goreecloud.keyboard
 
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -22,43 +24,56 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.goreecloud.keyboard.clipboard.ClipColor
 import com.goreecloud.keyboard.live.Chip
 import com.goreecloud.keyboard.live.ChipKind
 import com.goreecloud.keyboard.live.EmojiCatalog
 import com.goreecloud.keyboard.live.Strip
+import com.goreecloud.keyboard.online.AiScreen
 import com.goreecloud.keyboard.settings.Hand
 import com.goreecloud.keyboard.settings.KeyboardChoices
 import com.goreecloud.keyboard.settings.KeyboardSettings
+import com.goreecloud.keyboard.settings.Tool
+import com.goreecloud.keyboard.snippets.Snippets
 import com.goreecloud.keyboard.surface.*
 import com.goreecloud.keyboard.swipe.SwipeLayout
 import com.goreecloud.keyboard.swipe.SwipePoint
@@ -70,10 +85,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal enum class Panel { NONE, EMOJI, EMOJI_SEARCH, SAVED, EDIT }
+internal enum class Panel { NONE, EMOJI, EMOJI_SEARCH, SAVED, CLIP, SNIPPETS, EDIT, TOOLS, AI }
 
 /** One saved item as the keyboard shows it. The text leaves memory when the panel closes. */
-internal class PanelClip(val title: String, val text: String, val color: Color, val pinned: Boolean)
+internal class PanelClip(val id: String, val text: String, val color: ClipColor, val pinned: Boolean, val expiresAt: Long)
 internal sealed interface SavedState {
     data object Loading : SavedState
     /** The phone is locked. What was copied is not for someone who only picks it up. */
@@ -94,8 +109,15 @@ internal data class KeyboardScreen(
     val recent: List<String> = emptyList(),
     val saved: SavedState = SavedState.Loading,
     val offerSwitch: Boolean = false,
-    /** The tools are shown although there are words to suggest. */
-    val toolsOpen: Boolean = false,
+    /** The copied item whose menu is open. */
+    val clip: String? = null,
+    /** The copied item that is being added to another one. */
+    val joining: String? = null,
+    /** The words whose grammar suggestion the person turned down. */
+    val kept: String? = null,
+    val ai: AiScreen? = null,
+    /** A short answer in the row above the keys, such as why a tool did nothing. */
+    val note: String? = null,
     val hasSelection: Boolean = false,
     /** In the editing panel: the arrows select instead of only moving. */
     val selecting: Boolean = false,
@@ -113,17 +135,30 @@ internal interface KeyboardHandler {
     fun endDeleteWords()
     fun choose(index: Int, generation: Long, expected: Strip)
     fun panel(panel: Panel)
-    fun toggleTools(generation: Long)
+    fun tool(tool: Tool)
+    fun keepGrammar(generation: Long, expected: Strip)
+    fun clip(clip: PanelClip)
+    fun act(action: ClipAction, clip: PanelClip)
+    fun recolor(clip: PanelClip, color: ClipColor)
+    fun join(target: PanelClip)
+    fun clearUnpinned()
+    fun write(text: String)
+    /** Sends the text of the AI panel with this wish. Only ever called by a tap. */
+    fun ask(wish: String)
+    fun stopAsking()
+    fun useAnswer()
+    fun open(page: Page)
+    /** Where the floating keyboard is in its window, or null when it does not float. */
+    fun area(place: Rect?)
     fun edit(generation: Long, tool: EditorTool)
     fun emoji(text: String)
     fun paste(clip: PanelClip)
-    fun settings()
     fun switchKeyboard()
 }
 
-internal val StripHeight = 46.dp
+internal val StripHeight = 50.dp
 /** What lights up when a tool or word is pressed. The place that can be touched is higher, but must not seem to reach the keys. */
-private val MarkHeight = 34.dp
+internal val MarkHeight = 38.dp
 private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
 
 /** People can turn animations off for the whole phone. Then the keyboard stays still. */
@@ -137,9 +172,54 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
     val colors = LocalKeyboardColors.current
     val touchInsets = WindowInsets.navigationBars.union(WindowInsets.mandatorySystemGestures)
         .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-    Box(Modifier.fillMaxWidth().background(colors.board).windowInsetsPadding(touchInsets)
-        .padding(start = 4.dp, end = 4.dp, bottom = 8.dp)) {
-        KeyboardBody(screen, handler, choices)
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    if (choices.floating && !landscape) Floating(handler, choices) { KeyboardBody(screen, handler, choices.copy(hand = Hand.OFF)) }
+    else {
+        LaunchedEffect(Unit) { handler.area(null) }
+        val top = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        Box(Modifier.fillMaxWidth().clip(top).background(colors.line).padding(top = 1.dp).clip(top).background(colors.board).windowInsetsPadding(touchInsets)
+            .padding(start = 4.dp, end = 4.dp, bottom = 8.dp)) {
+            KeyboardBody(screen, handler, choices)
+        }
+    }
+}
+
+/** A smaller keyboard that stands over the page. The bar below the keys moves it. */
+@Composable private fun Floating(handler: KeyboardHandler, choices: KeyboardChoices, content: @Composable () -> Unit) {
+    val colors = LocalKeyboardColors.current
+    val density = LocalDensity.current
+    val bars = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+    BoxWithConstraints(Modifier.fillMaxWidth().height((LocalConfiguration.current.screenHeightDp * .84f).dp).windowInsetsPadding(bars)) {
+        val width = minOf(maxWidth * .84f, 420.dp)
+        var tall by remember { mutableIntStateOf(0) }
+        var moved by remember(choices.floatX, choices.floatY) { mutableStateOf(Offset.Zero) }
+        val freeX = with(density) { (maxWidth - width).toPx() }.coerceAtLeast(1f)
+        val freeY = (with(density) { maxHeight.toPx() } - tall).coerceAtLeast(1f)
+        val x = (freeX * choices.floatX / 1000f + moved.x).coerceIn(0f, freeX)
+        val y = (freeY * choices.floatY / 1000f + moved.y).coerceIn(0f, freeY)
+        val place by rememberUpdatedState(Offset(x, y))
+        val free by rememberUpdatedState(Offset(freeX, freeY))
+        Column(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.width(width).onSizeChanged { tall = it.height }
+            .onGloballyPositioned { at -> val b = at.boundsInWindow(); handler.area(Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())) }
+            .shadow(10.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(colors.board).padding(horizontal = 4.dp)) {
+            content()
+            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(44.dp))
+                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(Unit) {
+                    detectDragGestures(onDragEnd = {
+                        val end = place; val room = free
+                        KeyboardSettings.change { it.copy(floatX = (end.x / room.x * 1000).roundToInt().coerceIn(0, 1000), floatY = (end.y / room.y * 1000).roundToInt().coerceIn(0, 1000)) }
+                    }, onDragCancel = { moved = Offset.Zero }) { change, by -> change.consume(); moved += by }
+                }.clearAndSetSemantics {
+                    contentDescription = "Move the keyboard"
+                    customActions = listOf("Up" to -150, "Down" to 150).map { (name, by) -> CustomAccessibilityAction(name) {
+                        KeyboardSettings.change { it.copy(floatY = (it.floatY + by).coerceIn(0, 1000)) }; true } }
+                }, contentAlignment = Alignment.Center) { Box(Modifier.size(54.dp, 5.dp).clip(CircleShape).background(colors.soft)) }
+                Box(Modifier.size(44.dp, 40.dp).clickable(role = Role.Button) { KeyboardSettings.change { it.copy(floating = false) } }
+                    .clearAndSetSemantics { contentDescription = "Put the keyboard back"; role = Role.Button; onClick { KeyboardSettings.change { it.copy(floating = false) }; true } },
+                    contentAlignment = Alignment.Center) { Glyph(Glyph.LINE_DOWN, colors.onKey, size = 20.dp) }
+            }
+        }
     }
 }
 
@@ -159,12 +239,12 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
         val left = if (hand == Hand.RIGHT) aside else 0.dp
         val keyWidth = maxWidth - if (hand == Hand.OFF) 0.dp else aside
         val symbols = session.mode.symbols
-        val grid = remember(keyWidth, keyHeight, layout, symbols, choices.numberRow, session.policy, density.density) {
+        val grid = remember(keyWidth, keyHeight, layout, symbols, choices.numberRow, choices.commaKey, session.policy, density.density) {
             with(density) {
                 val gapX = 5.dp.toPx(); val gapY = 7.dp.toPx(); val width = keyWidth.toPx(); val height = keyHeight.toPx()
                 when {
                     layout == Layout.TEXT && symbols -> KeyGrid.symbols(width, height, gapX, gapY)
-                    layout == Layout.TEXT -> KeyGrid.letters(width, height, gapX, gapY, choices.numberRow)
+                    layout == Layout.TEXT -> KeyGrid.letters(width, height, gapX, gapY, choices.numberRow, choices.commaKey)
                     else -> KeyGrid.pad(width, height, gapX, gapY, padExtras(session.policy))
                 }
             }
@@ -195,6 +275,7 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
         }
         SideEffect {
             tracker.grid = grid
+            tracker.holdMs = choices.hold.millis
             tracker.doubleTapShiftAllowed = session.active && layout == Layout.TEXT && !symbols && screen.panel == Panel.NONE
             tracker.swipeAllowed = screen.canSwipe && screen.panel != Panel.EMOJI_SEARCH
             tracker.gesturesAllowed = !session.policy.privateField && layout == Layout.TEXT && screen.panel != Panel.EMOJI_SEARCH && choices.slideSpace
@@ -208,12 +289,23 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
         val stripPx = with(density) { StripHeight.toPx() }
         val leftPx = with(density) { left.toPx() }
 
+        var arranging by remember(screen.panel) { mutableStateOf(false) }
         Column(Modifier.fillMaxWidth()) {
-            StripRow(screen, handler, choices, moving)
+            StripRow(screen, handler, choices, moving, arranging) { arranging = !arranging }
             if (!session.active || layout == Layout.UNSUPPORTED) {
                 Text("This text box does not accept typing from a keyboard.", Modifier.padding(16.dp), colors.soft, fontSize = 15.sp)
-            } else if (screen.panel == Panel.EMOJI || screen.panel == Panel.SAVED) {
+            } else if (screen.panel == Panel.EMOJI) {
                 KeyboardPanel(screen, handler, keysHeight, keyHeight)
+            } else if (screen.panel == Panel.TOOLS) {
+                ToolsPanel(handler, keysHeight, arranging)
+            } else if (screen.panel == Panel.SAVED) {
+                CopiedPanel(screen, handler, keysHeight)
+            } else if (screen.panel == Panel.CLIP) {
+                ClipMenu(screen, handler, keysHeight)
+            } else if (screen.panel == Panel.SNIPPETS) {
+                SnippetPanel(handler, Snippets.all, keysHeight)
+            } else if (screen.panel == Panel.AI && screen.ai != null) {
+                AiPanel(screen.ai, handler, keysHeight)
             } else if (screen.panel == Panel.EDIT) {
                 EditPanel(screen, handler, keysHeight)
             } else {
@@ -238,7 +330,7 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
                                             change.changedToDown() -> {
                                                 finger = change.id
                                                 tracker.down(change.position.x, change.position.y)
-                                                if (KeyboardSettings.choices.buzz) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                                keyFeedback(view, tracker.pressed?.kind)
                                                 wait()
                                             }
                                             change.id != finger -> Unit
@@ -347,7 +439,7 @@ private fun padExtras(policy: EditorPolicy): List<String> = when (policy.layout)
     act: (long: Boolean) -> Unit) {
     val colors = LocalKeyboardColors.current
     val mode = session.mode
-    val quiet = box.kind == KeyKind.SHIFT || box.kind == KeyKind.DELETE || box.kind == KeyKind.MODE
+    val quiet = box.kind == KeyKind.SHIFT || box.kind == KeyKind.DELETE || box.kind == KeyKind.MODE || box.kind == KeyKind.EMOJI
     val strong = box.kind == KeyKind.ACTION || box.kind == KeyKind.SHIFT && mode.uppercase
     val base = when { strong -> colors.accent; quiet -> colors.special; else -> colors.key }
     val fill by animateColorAsState(if (down && !strong) colors.tint else base, if (down) snap() else tween(220), label = "key")
@@ -355,7 +447,6 @@ private fun padExtras(policy: EditorPolicy): List<String> = when (policy.layout)
     val label = when (box.kind) {
         KeyKind.LETTER -> mode.character(box.id[0])
         KeyKind.MODE -> if (mode.symbols) "ABC" else "?123"
-        KeyKind.SPACE -> "English"
         else -> box.id
     }
     val spoken = when (box.kind) {
@@ -363,16 +454,13 @@ private fun padExtras(policy: EditorPolicy): List<String> = when (policy.layout)
         KeyKind.DELETE -> "Delete"
         KeyKind.MODE -> if (mode.symbols) "Letters" else "Numbers and symbols"
         KeyKind.SPACE -> "Space"
+        KeyKind.EMOJI -> "Emoji"
         KeyKind.ACTION -> session.policy.actionLabel
         else -> label
     }
-    val round = when { box.kind == KeyKind.ACTION -> 23.dp; hot -> 18.dp; else -> 11.dp }
+    val round = when { box.kind == KeyKind.ACTION -> 30.dp; hot -> 20.dp; else -> colors.shape.radius }
     Box(Modifier.fillMaxSize()
-        .drawBehind {
-            val corner = CornerRadius(min(round.toPx(), size.height / 2))
-            if (!quiet && !strong) drawRoundRect(colors.keyEdge, Offset(0f, 1.dp.toPx()), size, corner)
-            drawRoundRect(fill, Offset.Zero, Size(size.width, size.height), corner)
-        }
+        .keyFace(colors, fill, round, filled = quiet || strong || down)
         .clearAndSetSemantics {
             contentDescription = spoken
             role = Role.Button
@@ -382,14 +470,36 @@ private fun padExtras(policy: EditorPolicy): List<String> = when (policy.layout)
         val glyph = when (box.kind) {
             KeyKind.SHIFT -> when (mode.letterCase) { LetterCase.CAPS_LOCK -> Glyph.CAPS; LetterCase.SHIFT -> Glyph.SHIFT_ON; else -> Glyph.SHIFT }
             KeyKind.DELETE -> Glyph.DELETE
+            KeyKind.EMOJI -> Glyph.EMOJI
             KeyKind.ACTION -> actionGlyph(session.policy.actionLabel)
             else -> null
         }
         if (glyph != null) Glyph(glyph, ink)
-        else FixedText(label, when (box.kind) { KeyKind.MODE -> 15.dp; KeyKind.SPACE -> 13.dp; else -> 22.dp } * choices.letters.scale,
-            if (box.kind == KeyKind.SPACE && !down) colors.soft else ink)
+        else if (box.kind == KeyKind.SPACE) Ribbon(if (down) ink else colors.accent)
+        else FixedText(label, (if (box.kind == KeyKind.MODE) 15.dp else 23.dp) * choices.letters.scale, ink)
         if (box.hint != null) Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 5.dp)) { FixedText(box.hint, 11.dp, colors.soft) }
     }
+}
+
+/** The mark of Keyboard on its space bar. */
+@Composable internal fun Ribbon(color: Color) {
+    val path = remember { androidx.compose.ui.graphics.vector.PathParser().parsePathString("M4 15C18 4 28 4 40 12S62 20 76 11S98 4 112 11").toPath() }
+    Canvas(Modifier.fillMaxWidth(.72f).widthIn(max = 116.dp).height(24.dp)) {
+        val factor = size.width / 116f
+        translate(top = (size.height - 24f * factor) / 2) { scale(factor, factor, Offset.Zero) { drawPath(path, color, style = Stroke(2f, cap = StrokeCap.Round)) } }
+    }
+}
+
+/** What a key gives back to the finger and the ear, as chosen in settings. */
+internal fun keyFeedback(view: android.view.View, kind: KeyKind?) {
+    val choices = KeyboardSettings.choices
+    if (choices.buzz) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    if (choices.sound) view.context.getSystemService(android.media.AudioManager::class.java)?.playSoundEffect(when (kind) {
+        KeyKind.DELETE -> android.media.AudioManager.FX_KEYPRESS_DELETE
+        KeyKind.SPACE -> android.media.AudioManager.FX_KEYPRESS_SPACEBAR
+        KeyKind.ACTION -> android.media.AudioManager.FX_KEYPRESS_RETURN
+        else -> android.media.AudioManager.FX_KEYPRESS_STANDARD
+    }, -1f)
 }
 
 internal fun actionGlyph(label: String): Glyph = when (label) {
@@ -407,11 +517,15 @@ internal fun actionGlyph(label: String): Glyph = when (label) {
     Text(text, modifier, color, fontSize = sp, fontWeight = weight, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, lineHeight = sp * 1.2f)
 }
 
-@Composable private fun StripRow(screen: KeyboardScreen, handler: KeyboardHandler, choices: KeyboardChoices, moving: Boolean) {
+@Composable private fun StripRow(screen: KeyboardScreen, handler: KeyboardHandler, choices: KeyboardChoices, moving: Boolean, arranging: Boolean, arrange: () -> Unit) {
     val colors = LocalKeyboardColors.current
     Row(Modifier.fillMaxWidth().height(StripHeight), verticalAlignment = Alignment.CenterVertically) {
         val policy = screen.session.policy
-        val words = screen.panel == Panel.NONE && screen.strip.chips.any { it != null }
+        val chips = screen.strip.chips
+        val first = chips.firstOrNull()
+        val grammar = first?.takeIf { it.kind == ChipKind.GRAMMAR && it.original != screen.kept }
+        val words = chips.withIndex().any { (i, chip) -> chip != null && !(i == 0 && chip.kind == ChipKind.GRAMMAR) }
+        val letters = { handler.panel(Panel.NONE) }
         when {
             policy.privateField -> {
                 Row(Modifier.weight(1f).padding(horizontal = 10.dp).clearAndSetSemantics {
@@ -420,57 +534,55 @@ internal fun actionGlyph(label: String): Glyph = when (label) {
                     Glyph(Glyph.LOCK, colors.soft, size = 20.dp)
                     FixedText("Private box. Nothing is suggested or kept.", 14.dp, colors.soft)
                 }
-                if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
+                if (screen.offerSwitch) RowButton(Glyph.GLOBE, "Switch keyboard", null, Modifier.width(56.dp), handler::switchKeyboard)
             }
-            screen.panel == Panel.EMOJI_SEARCH -> EmojiSearchRow(screen, handler)
-            words && !screen.toolsOpen -> {
-                SwitchButton(Glyph.OPEN_SMALL, "Show the tools") { handler.toggleTools(screen.session.generation) }
-                Chips(screen.strip, screen.session.generation, handler, moving)
-            }
-            policy.layout != Layout.TEXT -> {
+            policy.layout != Layout.TEXT && screen.panel == Panel.NONE -> {
                 Spacer(Modifier.weight(1f))
-                if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, Modifier.width(56.dp), handler::switchKeyboard)
-                Tool(Glyph.SETTINGS, "Settings", false, Modifier.width(56.dp), handler::settings)
+                if (screen.offerSwitch) RowButton(Glyph.GLOBE, "Switch keyboard", null, Modifier.width(56.dp), handler::switchKeyboard)
+                RowButton(Glyph.SETTINGS, "Settings", null, Modifier.width(56.dp)) { handler.tool(Tool.SETTINGS) }
             }
-            else -> {
-                val each = Modifier.weight(1f)
-                if (words) SwitchButton(Glyph.CARET_LEFT, "Show the words") { handler.toggleTools(screen.session.generation) }
-                Tool(Glyph.EMOJI, "Emoji", screen.panel == Panel.EMOJI, each) { handler.panel(if (screen.panel == Panel.EMOJI) Panel.NONE else Panel.EMOJI) }
-                Tool(Glyph.SAVED, "Saved items", screen.panel == Panel.SAVED, each) { handler.panel(if (screen.panel == Panel.SAVED) Panel.NONE else Panel.SAVED) }
-                Tool(Glyph.CURSOR, "Edit", screen.panel == Panel.EDIT, each) { handler.panel(if (screen.panel == Panel.EDIT) Panel.NONE else Panel.EDIT) }
-                Tool(Glyph.HAND, "One-handed", choices.hand != Hand.OFF, each) {
-                    KeyboardSettings.change { it.copy(hand = if (it.hand == Hand.OFF) Hand.RIGHT else Hand.OFF) }
+            else -> when (screen.panel) {
+                Panel.EMOJI_SEARCH -> EmojiSearchRow(screen, handler)
+                Panel.EMOJI -> PanelTitle("Emoji", letters)
+                Panel.EDIT -> PanelTitle("Edit", letters)
+                Panel.TOOLS -> PanelTitle(if (arranging) "Tap the tools to pin" else "Tools", letters, action = if (arranging) "Done" else "Pin", act = arrange)
+                Panel.SAVED -> if (screen.joining != null) PanelTitle("Add to which item?", { handler.panel(Panel.SAVED) }, "Back to what you copied")
+                    else PanelTitle("Copied", letters, action = "Clear unpinned".takeIf { (screen.saved as? SavedState.Ready)?.items?.any { !it.pinned } == true }, act = handler::clearUnpinned)
+                Panel.CLIP -> PanelTitle("This item", { handler.panel(Panel.SAVED) }, "Back to what you copied", "Done", letters)
+                Panel.SNIPPETS -> PanelTitle("Snippets", letters, action = "Add") { handler.open(Page.SNIPPETS) }
+                Panel.AI -> PanelTitle(if (screen.ai?.translate == true) "Translate" else "Write it better", letters, action = "Try again".takeIf { screen.ai?.chosen != null && !screen.ai.busy }) { screen.ai?.chosen?.let(handler::ask) }
+                Panel.NONE -> {
+                    RowButton(Glyph.GRID, "Show the tools", null, Modifier.width(46.dp)) { handler.panel(Panel.TOOLS) }
+                    when {
+                        screen.note != null -> Text(screen.note, Modifier.weight(1f).padding(horizontal = 8.dp), colors.onKey, fontSize = 15.sp, maxLines = 2, lineHeight = 19.sp, overflow = TextOverflow.Ellipsis)
+                        grammar != null -> GrammarRow(grammar, screen, handler)
+                        words -> Chips(screen.strip, screen.session.generation, handler, moving)
+                        else -> {
+                            choices.rowTools.forEach { RowTool(it, choices, Modifier.weight(1f)) { handler.tool(it) } }
+                            if (screen.offerSwitch) RowButton(Glyph.GLOBE, "Switch keyboard", null, Modifier.weight(1f), handler::switchKeyboard)
+                        }
+                    }
                 }
-                Tool(null, "Number row", choices.numberRow, each) { KeyboardSettings.change { it.copy(numberRow = !it.numberRow) } }
-                Tool(Glyph.SETTINGS, "Settings", false, each, handler::settings)
-                if (screen.offerSwitch) Tool(Glyph.GLOBE, "Switch keyboard", false, each, handler::switchKeyboard)
             }
         }
     }
 }
 
-/** Leads from the words to the tools and back, so that neither hides the other. */
-@Composable private fun SwitchButton(glyph: Glyph, label: String, onClick: () -> Unit) {
+/** What would change, from and to, and a way to say no. */
+@Composable private fun RowScope.GrammarRow(chip: Chip, screen: KeyboardScreen, handler: KeyboardHandler) {
     val colors = LocalKeyboardColors.current
-    val touch = remember { MutableInteractionSource() }
-    Box(Modifier.size(44.dp).clickable(touch, null, role = Role.Button, onClick = onClick)
-        .clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { onClick(); true } },
-        contentAlignment = Alignment.Center) {
-        Box(Modifier.size(MarkHeight).clip(CircleShape).background(colors.special).indication(touch, LocalIndication.current),
-            contentAlignment = Alignment.Center) { Glyph(glyph, colors.onKey, size = 20.dp) }
-    }
-}
-
-@Composable private fun Tool(glyph: Glyph?, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val colors = LocalKeyboardColors.current
-    val touch = remember { MutableInteractionSource() }
-    Box(modifier.height(44.dp).clickable(touch, null, role = Role.Button, onClick = onClick)
-        .clearAndSetSemantics { contentDescription = label; role = Role.Button; selected = on; onClick { onClick(); true } },
-        contentAlignment = Alignment.Center) {
-        Box(Modifier.widthIn(max = 52.dp).fillMaxWidth().padding(horizontal = 3.dp).height(MarkHeight).clip(RoundedCornerShape(12.dp))
-            .background(if (on) colors.tint else Color.Transparent).indication(touch, LocalIndication.current), contentAlignment = Alignment.Center) {
-            val ink = if (on) colors.onTint else colors.onKey
-            if (glyph != null) Glyph(glyph, ink) else FixedText("123", 14.dp, ink, FontWeight.Bold)
+    val generation = screen.session.generation
+    val strip = screen.strip
+    key(generation, strip) {
+        Row(Modifier.weight(1f).height(40.dp).clip(CircleShape).background(colors.tint).clickable(role = Role.Button) { handler.choose(0, generation, strip) }
+            .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(0, generation, strip); true } }
+            .padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            Text(chip.original.orEmpty().trim(), Modifier.weight(1f, fill = false), colors.onTint.copy(alpha = .85f), fontSize = 16.sp, textDecoration = TextDecoration.LineThrough, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Glyph(Glyph.GO, colors.onTint, size = 17.dp)
+            Text(chip.text.trim(), Modifier.weight(1.2f, fill = false), colors.onTint, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button) { handler.keepGrammar(generation, strip) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+            Text("Keep", color = colors.onKey, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -483,22 +595,34 @@ internal fun actionGlyph(label: String): Glyph = when (label) {
         if (strip.fresh != seen && moving) { seen = strip.fresh; pop.snapTo(.6f); pop.animateTo(1f, tween(300, easing = CubicBezierEasing(.2f, 1.5f, .4f, 1f))) }
         seen = strip.fresh
     }
-    strip.chips.forEachIndexed { index, chip ->
-        if (index > 0) Box(Modifier.width(1.dp).height(20.dp).background(colors.soft.copy(alpha = .35f)))
+    // A grammar suggestion that was turned down is not a word to choose. The places of the others stay as they are.
+    val shown = strip.chips.withIndex().filter { it.value?.kind != ChipKind.GRAMMAR }
+    val middle = if (shown.any { it.value?.kind == ChipKind.MAIN }) shown.first { it.value?.kind == ChipKind.MAIN }.index else shown.getOrNull(if (shown.size > 1) 1 else 0)?.index
+    shown.forEach { (index, chip) ->
         // Changing the shown suggestion invalidates the old touch target, including
         // a pointer that was already down when the editor or strip changed.
         key(generation, strip, index) {
             val touch = remember { MutableInteractionSource() }
-            Box(Modifier.weight(1f).height(44.dp)
+            val main = index == middle
+            val phrase = chip?.text?.trim()?.indexOf(' ') ?: -1
+            Box(Modifier.weight(if (phrase > 0) 1.7f else if (main) 1.2f else 1f).height(44.dp)
                 .then(if (chip == null) Modifier else Modifier.clickable(touch, null, role = Role.Button) { handler.choose(index, generation, strip) }
                     .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(index, generation, strip); true } }),
                 contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxWidth().height(MarkHeight).clip(RoundedCornerShape(12.dp)).indication(touch, LocalIndication.current))
-                if (chip != null) Text(if (chip.kind == ChipKind.KEEP_TYPED) "“${chip.text}”" else chip.text.trimEnd(),
-                    Modifier.padding(horizontal = 6.dp).graphicsLayer { if (chip.kind == ChipKind.MAIN) { scaleX = pop.value; scaleY = pop.value; alpha = min(1f, pop.value * 1.4f - .4f) } },
-                    if (chip.kind == ChipKind.MAIN) colors.accent else colors.onKey, fontSize = 17.sp,
-                    fontWeight = if (chip.kind == ChipKind.MAIN) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.fillMaxWidth().padding(horizontal = 2.dp).height(MarkHeight).clip(CircleShape).background(if (main && chip != null) colors.tint else Color.Transparent)
+                    .indication(touch, LocalIndication.current))
+                if (chip != null) {
+                    val ink = if (main) colors.onTint else colors.onKey
+                    val text = chip.text.trimEnd()
+                    Text(buildAnnotatedString {
+                        if (chip.kind == ChipKind.KEEP_TYPED) append("“$text”")
+                        else if (phrase > 0) {
+                            // The first word is the next one; the rest of the phrase comes along.
+                            append(text.take(phrase)); withStyle(SpanStyle(ink.copy(alpha = .85f), fontWeight = FontWeight.Normal)) { append(text.drop(phrase)) }
+                        } else append(text)
+                    }, Modifier.padding(horizontal = 9.dp).graphicsLayer { if (chip.kind == ChipKind.MAIN) { scaleX = pop.value; scaleY = pop.value; alpha = min(1f, pop.value * 1.4f - .4f) } },
+                        ink, fontSize = 17.sp, fontWeight = if (main) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

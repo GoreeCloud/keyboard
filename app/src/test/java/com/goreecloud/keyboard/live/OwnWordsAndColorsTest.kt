@@ -1,12 +1,15 @@
 package com.goreecloud.keyboard.live
 
+import androidx.compose.ui.graphics.Color
+import com.goreecloud.keyboard.boardColors
+import com.goreecloud.keyboard.clipShade
 import com.goreecloud.keyboard.clipboard.ClipColor
 import com.goreecloud.keyboard.clipboard.ClipboardCollection
-import com.goreecloud.keyboard.keyboardColors
+import com.goreecloud.keyboard.pageColors
 import com.goreecloud.keyboard.settings.Accent
 import com.goreecloud.keyboard.settings.KeyboardChoices
 import com.goreecloud.keyboard.settings.KeyboardSettings
-import com.goreecloud.keyboard.settings.Look
+import com.goreecloud.keyboard.settings.Style
 import com.goreecloud.keyboard.swipe.SwipeLexicon
 import com.goreecloud.keyboard.swipe.SwipeWord
 import java.io.File
@@ -84,29 +87,39 @@ class OwnWordsAndColorsTest {
     }
 
     @Test fun theKeyboardIsWhiteUntilThePersonChoosesOtherwise() {
-        assertEquals(Look.LIGHT, KeyboardChoices().look)
-        assertEquals("an old value nobody chose", Look.LIGHT, KeyboardSettings.read(mapOf("look" to "PHONE")).look)
-        assertEquals("an old value somebody chose", Look.DARK, KeyboardSettings.read(mapOf("look" to "DARK")).look)
-        val chosen = KeyboardChoices(look = Look.PHONE)
-        assertEquals(chosen, KeyboardSettings.read(KeyboardSettings.write(chosen)))
-        fun light(c: androidx.compose.ui.graphics.Color): Double {
-            fun part(v: Float) = if (v <= .04045f) v / 12.92 else Math.pow((v + .055) / 1.055, 2.4)
-            return .2126 * part(c.red) + .7152 * part(c.green) + .0722 * part(c.blue)
-        }
-        fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Double {
-            val x = light(a); val y = light(b)
-            return (maxOf(x, y) + .05) / (minOf(x, y) + .05)
-        }
-        Accent.entries.forEach { accent -> listOf(false, true).forEach { dark ->
-            val c = keyboardColors(accent, dark)
-            if (!dark) assertEquals(androidx.compose.ui.graphics.Color.White, c.board)
-            listOf(c.board, c.key, c.special, c.page, c.raised).forEach { ground ->
-                assertTrue("$accent $dark text", contrast(c.onKey, ground) >= 7)
-                assertTrue("$accent $dark soft text", contrast(c.soft, ground) >= 4.5)
-                // No brown: red, green and blue stay close, and blue is never the weakest.
-                assertTrue("$accent $dark tone", ground.blue >= ground.red)
+        assertEquals(Style.WHITE, KeyboardChoices().style)
+        fun read(vararg old: Pair<String, String>) = KeyboardSettings.read(mapOf(*old))
+        assertEquals("an old value nobody chose", KeyboardChoices(), read("look" to "PHONE"))
+        assertEquals("an old value somebody chose", Style.NIGHT, read("look" to "DARK").style)
+        assertEquals(Style.NIGHT, read("shade" to "DARK").style)
+        assertTrue(read("shade" to "PHONE").let { it.style == Style.WHITE && it.nightWithPhone })
+        assertEquals(KeyboardChoices(), read("shade" to "LIGHT"))
+    }
+
+    private fun light(c: Color): Double {
+        fun part(v: Float) = if (v <= .04045f) v / 12.92 else Math.pow((v + .055) / 1.055, 2.4)
+        return .2126 * part(c.red) + .7152 * part(c.green) + .0722 * part(c.blue)
+    }
+    private fun contrast(a: Color, b: Color): Double { val x = light(a); val y = light(b); return (maxOf(x, y) + .05) / (minOf(x, y) + .05) }
+
+    @Test fun everyColorCanBeReadInEveryStyle() {
+        val problems = ArrayList<String>()
+        fun need(name: String, ink: Color, ground: Color, least: Double) { val c = contrast(ink, ground); if (c < least) problems += "$name %.2f".format(c) }
+        Accent.entries.forEach { accent ->
+            Style.entries.map { it.label to boardColors(accent, it) }.plus(listOf("page" to pageColors(accent, false), "dark page" to pageColors(accent, true))).forEach { (style, c) ->
+                val name = "$accent $style"
+                listOf(c.board, c.key, c.special).forEach { ground -> need("$name text", c.onKey, ground, 4.5); need("$name soft", c.soft, ground, 4.5) }
+                need("$name accent text", c.onAccent, c.accent, 4.5)
+                need("$name tint text", c.onTint, c.tint, 4.5)
+                need("$name ribbon", c.accent, c.key, 3.0)
+                need("$name page", c.onKey.takeIf { style.endsWith("page") } ?: if (c.dark) Color.White else Color.Black, c.raised, 4.5)
             }
-            assertTrue(contrast(c.onAccent, c.accent) >= 4.5 && contrast(c.onTint, c.tint) >= 4.5)
+            assertEquals(Color.White, boardColors(accent, Style.WHITE).board)
+        }
+        assertEquals(problems.joinToString("\n"), 0, problems.size)
+        ClipColor.entries.forEach { color -> listOf(false, true).forEach { dark ->
+            val (ground, ink) = clipShade(color, dark)
+            assertTrue("$color $dark", contrast(ink, ground) >= 4.5 && contrast(if (dark) Color.White else Color(0xFF1A1C1E), ground) >= 7)
         } }
     }
 }

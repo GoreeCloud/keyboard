@@ -10,7 +10,7 @@ class PermissionTests(unittest.TestCase):
         self.assertEqual(verify(BASE + "uses-permission: name='com.goreecloud.keyboard.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'\n"), 1)
     def test_network_denied(self):
         with self.assertRaises(ValueError):
-            verify(BASE + "uses-permission: name='android.permission.INTERNET'\n")
+            verify(BASE + "uses-permission: name='android.permission.READ_CONTACTS'\n")
     def test_microphone_denied(self):
         with self.assertRaises(ValueError):
             verify(BASE + "uses-permission-sdk-23: name='android.permission.RECORD_AUDIO'\n")

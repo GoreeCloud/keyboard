@@ -49,6 +49,9 @@ internal class TypingController(private val editor: () -> EditorPort?) {
     var words: WordHelper? = null
     var decoder: SwipeDecoder? = null
     var nextWords: NextWordList? = null
+    /** Short letters and the text they stand for. */
+    var snippets: Map<String, String> = emptyMap()
+    var doubleSpace = true
     var strip = Strip()
         private set
     private var rules = TypingRules()
@@ -101,11 +104,11 @@ internal class TypingController(private val editor: () -> EditorPort?) {
 
     /** A slip is also fixed when punctuation ends the word. Delete brings back what was typed. */
     private fun fixBefore(port: EditorPort, text: String): Boolean {
-        if (!rules.fix || swiped != null || port.hasSelection()) return false
+        if (!rules.fix && snippets.isEmpty() || swiped != null || port.hasSelection()) return false
         val before = nearby() ?: return false
         val typed = wordAtEnd(before)
         if (typed.isEmpty() || insideWord(port)) return false
-        val better = words?.fix(typed, sentenceStart(before.dropLast(typed.length)), fits(before, typed)) ?: return false
+        val better = snippet(typed) ?: (if (rules.fix) words?.fix(typed, sentenceStart(before.dropLast(typed.length)), fits(before, typed)) else null) ?: return false
         if (!port.replaceBefore(typed.length, better + text)) return false
         forget()
         fixed = Fixed(typed, better, text)
@@ -134,11 +137,11 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         }
         val before = nearby()
         val earlier = lastSpace
-        val doubled = rules.prose && before != null && earlier != null && now - earlier in 0..DOUBLE_SPACE_MS &&
+        val doubled = doubleSpace && rules.prose && before != null && earlier != null && now - earlier in 0..DOUBLE_SPACE_MS &&
             before.length >= 2 && before.last() == ' ' && before[before.length - 2].isLetterOrDigit()
         val typed = if (before == null || doubled || swiped != null || port.hasSelection()) "" else wordAtEnd(before)
-        val better = if (rules.fix && typed.isNotEmpty() && !insideWord(port))
-            words?.fix(typed, sentenceStart(before.orEmpty().dropLast(typed.length)), fits(before.orEmpty(), typed)) else null
+        val better = if (typed.isEmpty() || insideWord(port)) null
+            else snippet(typed) ?: if (rules.fix) words?.fix(typed, sentenceStart(before.orEmpty().dropLast(typed.length)), fits(before.orEmpty(), typed)) else null
         val done = when {
             doubled -> port.replaceBefore(1, ". ")
             better != null -> port.replaceBefore(typed.length, "$better ")
@@ -152,6 +155,19 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         refresh(newWord = better != null)
         return done
     }
+
+    /** Puts a whole new text in the place of [old], which must still stand before the cursor. Delete brings the old one back. */
+    fun replace(old: String, new: String): Boolean {
+        val port = editor() ?: return false
+        if (old.isEmpty() || port.hasSelection() || port.before(old.length) != old || !port.replaceBefore(old.length, new)) return false
+        forget()
+        fixed = Fixed(old, new, "")
+        refresh(newWord = true)
+        return true
+    }
+
+    /** The text that [typed] stands for. Only in running text, never in an address. */
+    private fun snippet(typed: String): String? = if (rules.prose) snippets[typed.lowercase(Locale.ROOT)] else null
 
     /** Undoes the last swipe or fix. False means that nothing was undone and one character should go. */
     fun undo(): Boolean {

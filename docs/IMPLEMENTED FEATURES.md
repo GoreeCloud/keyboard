@@ -5,11 +5,13 @@ Development source, not a production release:
 - Native Android IME with letters, symbols, number, phone and date layouts, one-shot Shift, Caps Lock by holding or rapidly double-tapping Shift, editor actions and an editor privacy policy.
 - Swipe typing with our own offline word finder, a list of more than 100,000 US English words, and other words to choose from.
 - Suggestions, fixes with undo, automatic capitals, full stop on two spaces, cursor and word delete by sliding, held letters.
-- Emoji with search and recents, saved items to paste, one-handed mode, number row, key height, letter size, white at first, light and dark, four colors, swipe trail and opening animation.
-- First-use setup, and settings for typing, look, saved items, words, privacy, AI (off), GoreeCloud Labs and Support.
+- Emoji with search and recents, saved items to paste, one-handed mode, number row, key height, letter size, six styles, four key shapes, twelve colors, floating keyboard, swipe trail and opening animation.
+- First-use setup, and grouped settings with search, GoreeCloud Labs and Support.
 - Encrypted saved items with titles, pins, expiry, a color by kind, filters, sorting and manual order. What is copied arrives by itself and leaves after 10 minutes unless pinned. No sync.
 - Encrypted personal words that keep their capitals, topics, reviewed word packs and an optional, separately confirmed external dictionary lookup.
-- Local counts of layout switches and Caps Lock, off by default. No typed text and no network.
+- Local counts of layout switches and Caps Lock, off by default. No typed text.
+- Twenty tools, of which up to six are pinned above the keys; snippets; private typing.
+- Optional internet, off at first: writing help and translation by the person's own AI server or OpenRouter key, word meanings, and word packs that are checked by SHA-256.
 - Debug-only synthetic composition experiment. It is disabled in release builds.
 
 The December 29 double-tap path passed 238 unit tests (three new); real-touch acceptance remains pending. Swipe typing and the new screens are tested with unit tests and an emulator. A phone test with a real hand is still open.

@@ -1,13 +1,17 @@
 package com.goreecloud.keyboard
 
 import android.app.KeyguardManager
+import android.app.SearchManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Paint
+import android.graphics.Rect
 import android.inputmethodservice.InputMethodService
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -39,10 +43,10 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.goreecloud.keyboard.clipboard.ClipColor
 import com.goreecloud.keyboard.clipboard.ClipboardCollection
 import com.goreecloud.keyboard.clipboard.ClipboardStore
 import com.goreecloud.keyboard.clipboard.CopiedText
-import com.goreecloud.keyboard.clipboard.clipColor
 import com.goreecloud.keyboard.live.Casing
 import com.goreecloud.keyboard.live.EditorPort
 import com.goreecloud.keyboard.live.EmojiCatalog
@@ -50,7 +54,15 @@ import com.goreecloud.keyboard.live.RecentEmoji
 import com.goreecloud.keyboard.live.TypingController
 import com.goreecloud.keyboard.live.TypingData
 import com.goreecloud.keyboard.live.typingRules
+import com.goreecloud.keyboard.online.AiLanguage
+import com.goreecloud.keyboard.online.AiScreen
+import com.goreecloud.keyboard.online.AiWay
+import com.goreecloud.keyboard.online.Answerer
+import com.goreecloud.keyboard.online.Online
+import com.goreecloud.keyboard.online.OnlineRules
 import com.goreecloud.keyboard.settings.KeyboardSettings
+import com.goreecloud.keyboard.settings.Tool
+import com.goreecloud.keyboard.snippets.Snippets
 import com.goreecloud.keyboard.surface.KeyBox
 import com.goreecloud.keyboard.surface.KeyKind
 import com.goreecloud.keyboard.swipe.SwipeLayout
@@ -76,6 +88,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     /** The text box of this session: only its app, its number and its kind. */
     private var editing: Triple<String?, Int, Int>? = null
     private var diagnosticAllowed = false
+    /** The floating keyboard takes touches only here; the page behind it keeps all others. */
+    private var floating: Rect? = null
     private var view: ComposeView? = null
     private val typing = TypingController { currentInputConnection?.let(::Port) }
     private val recentStore by lazy { getSharedPreferences("keyboard_recent_emoji_v1", MODE_PRIVATE) }
@@ -114,6 +128,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
         KeyboardSettings.open(this)
         TypingData.load(this)
+        Snippets.load(this)
+        Online.load(this)
         runCatching { clipboard.addPrimaryClipChangedListener(copied) }
         registerReceiver(awake, IntentFilter(Intent.ACTION_SCREEN_ON))
         removeOld()
@@ -130,7 +146,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
     /** Android lets the active keyboard see what was copied. It stays encrypted on this phone and is never logged. */
     private fun keepCopy() {
-        if (!KeyboardSettings.choices.history) return
+        if (!KeyboardSettings.choices.history || KeyboardSettings.choices.privately) return
         runCatching {
             val text = CopiedText.of(clipboard.primaryClip) ?: return
             val store = ClipboardStore(this)
@@ -150,7 +166,44 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             if (rest.items.size != all.items.size) store.save(rest)
             rest.nextExpiry()?.let { later.postDelayed(due, (it - now).coerceIn(1_000, ClipboardCollection.TTL_MS) + 250) }
         }
-        if (screen.panel == Panel.SAVED) screen = screen.copy(saved = loadSaved())
+        showSaved()
+    }
+
+    /** The list on the screen follows what is stored. A menu closes when its item is gone. */
+    private fun showSaved() {
+        if (screen.panel != Panel.SAVED && screen.panel != Panel.CLIP) return
+        val now = loadSaved()
+        val ids = (now as? SavedState.Ready)?.items?.map { it.id }.orEmpty()
+        screen = screen.copy(saved = now, panel = if (screen.panel == Panel.CLIP && screen.clip !in ids) Panel.SAVED else screen.panel,
+            joining = screen.joining?.takeIf { it in ids })
+    }
+
+    /** Reads again before it writes, so that an unreadable file is never replaced. */
+    private fun changeClips(change: (ClipboardCollection) -> ClipboardCollection?): Boolean {
+        val done = runCatching {
+            val store = ClipboardStore(this)
+            change(store.load().active(System.currentTimeMillis()))?.let { store.save(it); true } ?: false
+        }.getOrDefault(false)
+        removeOld()
+        return done
+    }
+
+    private val unnote = Runnable { screen = screen.copy(note = null) }
+    private fun note(text: String) {
+        later.removeCallbacks(unnote)
+        screen = screen.copy(note = text, panel = Panel.NONE)
+        later.postDelayed(unnote, 4_000)
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val place = floating ?: return
+        // The page keeps its full height, because the floating keyboard only stands over it.
+        val height = window?.window?.decorView?.height ?: return
+        outInsets.contentTopInsets = height
+        outInsets.visibleTopInsets = height
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(place)
     }
 
     // Compose's window recomposer resolves the owner from the IME window's content
@@ -172,7 +225,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             root.setViewTreeSavedStateRegistryOwner(this)
             root.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             root.setContent {
-                KeyboardTheme {
+                KeyboardTheme(board = true) {
                     val shown = screen
                     if (rhythm.eligible) rhythm.Panel(shown.session.generation) { if (valid(shown.session.generation)) requestHideSelf(0) }
                     else KeyboardSurface(shown.copy(canSwipe = shown.helps && KeyboardSettings.choices.swipe && TypingData.ready), handler)
@@ -184,7 +237,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
                             // The strip below the keys belongs to the keyboard, so it has the same color.
                             it.isNavigationBarContrastEnforced = false
                             @Suppress("DEPRECATION")
-                            it.navigationBarColor = board.toArgb()
+                            it.navigationBarColor = if (KeyboardSettings.choices.floating) android.graphics.Color.TRANSPARENT else board.toArgb()
                         }
                         ModeDiagnostics.event(diagnosticAllowed && session == shown.session, ModeTrace.RENDER, shown.session.generation, shown.session.mode)
                     }
@@ -227,6 +280,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     }
 
     private fun end() {
+        Online.stop()
         rhythm.stop()
         ModeDiagnostics.event(diagnosticAllowed, ModeTrace.END, sequence, session.mode)
         diagnosticAllowed = false
@@ -273,6 +327,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
     /** Shows the suggestions and the capital that belong to the text at the cursor now. */
     private fun settle() {
+        typing.snippets = Snippets.all.orEmpty().associate { it.short to it.text }
+        typing.doubleSpace = KeyboardSettings.choices.doubleSpace
         if (typing.words !== TypingData.words || typing.nextWords !== TypingData.nextWords) {
             typing.words = TypingData.words; typing.nextWords = TypingData.nextWords; typing.refresh()
         }
@@ -323,8 +379,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private val handler = object : KeyboardHandler {
         override fun key(key: KeyBox) {
             if (!editable) return
-            // Typing goes on: the words come back.
-            if (screen.toolsOpen && key.kind != KeyKind.SHIFT && key.kind != KeyKind.MODE) screen = screen.copy(toolsOpen = false)
+            if (screen.note != null) screen = screen.copy(note = null)
             if (screen.panel == Panel.EMOJI_SEARCH && search(key)) return
             when (key.kind) {
                 KeyKind.LETTER -> character(session.mode.character(key.id[0]))
@@ -337,6 +392,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
                 KeyKind.DELETE -> delete()
                 KeyKind.SHIFT -> changeMode(SessionModeAction.SHIFT)
                 KeyKind.MODE -> { changeMode(SessionModeAction.SYMBOLS); settle() }
+                KeyKind.EMOJI -> panel(Panel.EMOJI)
                 KeyKind.ACTION -> action()
             }
         }
@@ -371,10 +427,144 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             if (editable && valid(generation) && screen.panel == Panel.NONE) { typing.choose(index, expected); settle() }
         }
 
-        override fun toggleTools(generation: Long) {
-            if (valid(generation) && !session.policy.privateField && session.policy.layout == Layout.TEXT && screen.panel == Panel.NONE)
-                screen = screen.copy(toolsOpen = !screen.toolsOpen)
+        override fun keepGrammar(generation: Long, expected: com.goreecloud.keyboard.live.Strip) {
+            if (valid(generation) && expected == screen.strip) screen = screen.copy(kept = expected.chips.firstOrNull()?.original)
         }
+
+        override fun tool(tool: Tool) {
+            if (!session.active || session.policy.privateField && tool != Tool.SETTINGS) return
+            when (tool) {
+                Tool.COPIED -> panel(Panel.SAVED)
+                Tool.EDIT -> panel(Panel.EDIT)
+                Tool.EMOJI -> panel(Panel.EMOJI)
+                Tool.SNIPPETS -> panel(Panel.SNIPPETS)
+                Tool.UNDO, Tool.REDO -> if (editable) currentInputConnection?.let {
+                    val redo = if (tool == Tool.REDO) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
+                    press(it, KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or redo)
+                    typing.edited(); settle()
+                }
+                Tool.MY_WORDS -> open(Page.MY_WORDS)
+                Tool.SIZE -> open(Page.SIZE)
+                Tool.THEMES -> open(Page.LOOK)
+                Tool.ASK_AI, Tool.TRANSLATE -> write(tool == Tool.TRANSLATE)
+                Tool.SETTINGS -> open(Page.HOME)
+                Tool.SPEAK -> speak()
+                Tool.SEARCH -> search()
+                Tool.GRAMMAR, Tool.SWIPE, Tool.NUMBERS, Tool.ONE_HAND, Tool.FLOATING, Tool.PRIVATE -> {
+                    KeyboardSettings.change { flip(tool, it) }
+                    if (tool == Tool.GRAMMAR || tool == Tool.SWIPE) {
+                        val rules = typingRules(inputType, session.policy, KeyboardSettings.choices)
+                        screen = screen.copy(helps = rules.swipe); typing.start(rules); settle()
+                    }
+                    if (tool == Tool.FLOATING) panel(Panel.NONE)
+                }
+            }
+        }
+
+        /** Opens the panel with the marked words, or with what stands before the cursor. Nothing is sent yet. */
+        private fun write(translate: Boolean) {
+            if (!editable || session.policy.layout != Layout.TEXT) return
+            val connection = currentInputConnection ?: return
+            val marked = if (selected) connection.getSelectedText(0)?.toString().orEmpty() else ""
+            val text = marked.ifEmpty { connection.getTextBeforeCursor(OnlineRules.MAX_TEXT, 0)?.toString().orEmpty() }
+            secure(true)
+            screen = screen.copy(panel = Panel.AI, note = null, ai = AiScreen(text.take(OnlineRules.MAX_TEXT), translate, marked.isNotEmpty()))
+        }
+
+        override fun ask(wish: String) {
+            val ai = screen.ai ?: return
+            val choices = KeyboardSettings.choices
+            if (!editable || session.policy.privateField || ai.text.isBlank()) return
+            val mine = session.generation
+            fun show(change: (AiScreen) -> AiScreen) { if (valid(mine) && screen.panel == Panel.AI) screen.ai?.let { screen = screen.copy(ai = change(it)) } }
+            val blank = ai.copy(chosen = wish, answer = "", busy = true, problem = null, by = null, explains = wish == MEANING)
+            if (wish == MEANING) {
+                val word = OnlineRules.word(ai.text) ?: return
+                if (!OnlineRules.mayLookUp(choices)) return
+                screen = screen.copy(ai = blank)
+                Online.meaning(word) { answer, problem -> show { it.copy(answer = answer.orEmpty(), problem = problem, busy = false, by = "Wiktionary".takeIf { answer != null }) } }
+                return
+            }
+            val access = Online.access?.takeIf { it.ready } ?: return
+            if (!(if (ai.translate) OnlineRules.mayTranslate(choices) else OnlineRules.mayWrite(choices))) return
+            val order = OnlineRules.order(if (ai.translate) null else AiWay.entries.find { it.label == wish } ?: return, if (ai.translate) AiLanguage.entries.find { it.label == wish } ?: return else null)
+            screen = screen.copy(ai = blank)
+            Online.ask(access, order, ai.text.trim(), { part -> show { it.copy(answer = part) } }) { answer, problem ->
+                show { it.copy(answer = answer.orEmpty(), problem = problem, busy = false, by = (if (access.use == Answerer.SERVER) "your GoreeCloud AI server" else "OpenRouter").takeIf { answer != null }) }
+            }
+        }
+
+        override fun stopAsking() { Online.stop(); screen = screen.copy(ai = screen.ai?.copy(busy = false, answer = "", chosen = null)) }
+
+        override fun useAnswer() {
+            val ai = screen.ai ?: return
+            if (!editable || ai.busy || ai.answer.isEmpty() || ai.explains) return
+            val connection = currentInputConnection ?: return
+            // The text box must still hold what was asked about. Otherwise nothing is replaced.
+            val done = if (ai.marked) selected && connection.getSelectedText(0)?.toString()?.take(OnlineRules.MAX_TEXT) == ai.text && connection.commitText(ai.answer, 1).also { typing.edited() }
+                else typing.replace(ai.text, ai.answer)
+            if (done) panel(Panel.NONE) else note("The text has changed, so nothing was replaced.")
+        }
+
+        /** Keyboard has no microphone. The phone's own voice typing takes over and comes back when it is done. */
+        private fun speak() {
+            val manager = getSystemService(InputMethodManager::class.java)
+            val voice = manager.enabledInputMethodList.filter { it.packageName != packageName }.firstNotNullOfOrNull { method ->
+                manager.getEnabledInputMethodSubtypeList(method, true).firstOrNull { it.mode == "voice" }?.let { method to it }
+            }
+            if (voice == null) note("No voice typing is turned on in this phone's keyboard settings.")
+            else runCatching { switchInputMethod(voice.first.id, voice.second) }.onFailure { note("Voice typing did not open.") }
+        }
+
+        /** The browser searches, only now and only for the words that are marked. */
+        private fun search() {
+            val words = if (selected) currentInputConnection?.getSelectedText(0)?.toString()?.take(200).orEmpty().trim() else ""
+            if (words.isEmpty()) note("Select the words to search for first.")
+            else go(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, words), "No app can search the web.")
+        }
+
+        private fun go(intent: Intent, problem: String) {
+            try { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { note(problem) }
+        }
+
+        override fun open(page: Page) { startActivity(pageIntent(page)) }
+        private fun pageIntent(page: Page) = Intent(this@KeyboardService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("page", page.name.lowercase())
+
+        override fun clip(clip: PanelClip) { screen = screen.copy(panel = Panel.CLIP, clip = clip.id, joining = null) }
+        override fun recolor(clip: PanelClip, color: ClipColor) { changeClips { it.color(clip.id, color) } }
+        override fun clearUnpinned() { changeClips { it.clearUnpinned() } }
+        override fun join(target: PanelClip) {
+            val from = screen.joining ?: return
+            val done = changeClips { it.join(from, target.id) }
+            screen = screen.copy(joining = null)
+            if (!done) note("Together they are too long.")
+        }
+        override fun write(text: String) { if (editable) { typing.character(text); panel(Panel.NONE) } }
+
+        override fun act(action: ClipAction, clip: PanelClip) {
+            when (action) {
+                ClipAction.PIN -> changeClips { it.pin(clip.id, !clip.pinned, System.currentTimeMillis()) }
+                ClipAction.DELETE -> { changeClips { it.remove(clip.id) }; panel(Panel.SAVED) }
+                ClipAction.JOIN -> screen = screen.copy(panel = Panel.SAVED, joining = clip.id, clip = null)
+                ClipAction.EDIT -> startActivity(pageIntent(Page.SAVED).putExtra("item", clip.id))
+                ClipAction.SNIPPET -> startActivity(pageIntent(Page.SNIPPETS).putExtra("item", clip.id))
+                ClipAction.COPY -> { clipboard.setPrimaryClip(ClipData.newPlainText("Keyboard", clip.text)); note("Copied") }
+                ClipAction.SHARE -> go(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, clip.text), null), "Nothing on this phone can take it.")
+                ClipAction.OPEN -> {
+                    val text = clip.text.trim()
+                    val intent = when {
+                        ClipColor.of(text) == ClipColor.BLUE -> Intent(Intent.ACTION_VIEW, Uri.parse(if ("://" in text) text else "https://$text")).addCategory(Intent.CATEGORY_BROWSABLE)
+                        ClipColor.of(text) == ClipColor.GREEN && '@' in text -> Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", text, null))
+                        // The dialer only shows the number. Nothing is called by itself.
+                        ClipColor.of(text) == ClipColor.GREEN -> Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", text, null))
+                        else -> Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, text.take(200))
+                    }
+                    go(intent, "No app can open it.")
+                }
+            }
+        }
+
+        override fun area(place: Rect?) { if (floating != place) { floating = place; view?.requestLayout() } }
 
         override fun edit(generation: Long, tool: EditorTool) {
             if (!valid(generation) || !editable || session.policy.privateField || session.policy.layout != Layout.TEXT ||
@@ -400,21 +590,23 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
         override fun panel(panel: Panel) {
             if (!session.active || session.policy.privateField && panel != Panel.NONE) return
-            secure(panel == Panel.SAVED)
-            screen = screen.copy(panel = panel, query = "", saved = SavedState.Loading, toolsOpen = false, selecting = false)
+            Online.stop()
+            secure(panel == Panel.SAVED || panel == Panel.SNIPPETS)
+            screen = screen.copy(panel = panel, query = "", saved = SavedState.Loading, clip = null, ai = null, joining = null, note = null, selecting = false)
             when (panel) {
                 Panel.EMOJI, Panel.EMOJI_SEARCH -> {
                     if (screen.recent.isEmpty()) screen = screen.copy(recent = RecentEmoji.decode(recentStore.getString("recent", null)))
                     if (screen.emoji == null) screen = screen.copy(emoji = loadEmoji())
                 }
                 Panel.SAVED -> screen = screen.copy(saved = loadSaved())
-                Panel.NONE, Panel.EDIT -> settle()
+                else -> settle()
             }
         }
 
         override fun emoji(text: String) {
             if (!editable) return
             typing.character(text)
+            if (KeyboardSettings.choices.privately) { settle(); return }
             val recent = RecentEmoji.add(screen.recent, text)
             recentStore.edit().putString("recent", RecentEmoji.encode(recent)).apply()
             screen = screen.copy(recent = recent)
@@ -422,9 +614,6 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         }
 
         override fun paste(clip: PanelClip) { if (editable) { typing.character(clip.text); settle() } }
-        override fun settings() {
-            startActivity(Intent(this@KeyboardService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
         override fun switchKeyboard() { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
     }
 
@@ -472,7 +661,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             KeyKind.SPACE -> screen.query + " "
             KeyKind.DELETE -> screen.query.dropLast(1)
             KeyKind.ACTION -> { handler.panel(Panel.NONE); return true }
-            KeyKind.SHIFT, KeyKind.MODE -> return true
+            KeyKind.SHIFT, KeyKind.MODE, KeyKind.EMOJI -> return true
             else -> screen.query
         }
         screen = screen.copy(query = query.trimStart().take(24))
@@ -486,7 +675,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
     private fun loadSaved(): SavedState = if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) SavedState.Locked else try {
         val items = ClipboardStore(this).load().active(System.currentTimeMillis()).items
-        SavedState.Ready(items.sortedByDescending { it.pinned }.map { PanelClip(it.title, it.text, clipColor(it.color), it.pinned) })
+        SavedState.Ready(items.sortedByDescending { it.pinned }.map { PanelClip(it.id, it.text, it.color, it.pinned, it.expiresAt) })
     } catch (_: Exception) { SavedState.Unavailable }
 
     /** Saved items can be personal, so screenshots and screen recordings leave them out. */
@@ -520,6 +709,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
     override fun onDestroy() {
         later.removeCallbacks(due)
+        later.removeCallbacks(unnote)
         runCatching { clipboard.removePrimaryClipChangedListener(copied) }
         runCatching { unregisterReceiver(awake) }
         end()

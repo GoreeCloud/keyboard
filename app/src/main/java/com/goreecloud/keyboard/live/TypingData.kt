@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import com.goreecloud.keyboard.EditorPolicy
 import com.goreecloud.keyboard.Layout
 import com.goreecloud.keyboard.settings.KeyboardChoices
+import com.goreecloud.keyboard.online.WordPacks
 import com.goreecloud.keyboard.settings.KeyboardSettings
 import com.goreecloud.keyboard.swipe.SwipeDecoder
 import com.goreecloud.keyboard.swipe.SwipeLayout
@@ -69,18 +70,28 @@ internal object TypingData {
         val extra = KeyboardSettings.choices.topics.flatMap { it.words }.toSet() +
             runCatching { InstalledPackStore(app).load() }.getOrDefault(emptyList()).flatMap { it.words }
         personal = own
-        val plain = own.isEmpty() && extra.isEmpty()
+        WordPacks.load(app)
+        val packs = WordPacks.installed
+        val plain = own.isEmpty() && extra.isEmpty() && packs.isEmpty()
         // Without words of the person's own, the lists that were built at the start are the right ones.
         // [version] stays as it is: a build that is still on its way to this same state must count.
         if (plain && builtFromListOnly) return
         builtFromListOnly = plain
         val wanted = ++version
         worker.execute {
-            val all = runCatching { withPersonal(list, own, extra) }.getOrDefault(list)
+            val more = if (packs.isEmpty()) emptyList() else WordPacks.words(app)
+            val all = runCatching { withPersonal(withPacks(list, more), own, extra) }.getOrDefault(list)
             val finder = SwipeDecoder(all, SwipeLayout.qwerty())
             val helper = WordHelper(all)
             main.post { if (wanted == version) { decoder = finder; words = helper } }
         }
+    }
+
+    /** Adds what the packs know and the list does not. A word with an accent may stand beside the same letters without one. */
+    internal fun withPacks(list: SwipeLexicon, more: List<SwipeWord>): SwipeLexicon {
+        if (more.isEmpty()) return list
+        val known = list.words.mapTo(HashSet(list.words.size * 2)) { it.word.lowercase() }
+        return SwipeLexicon((list.words + more.filter { known.add(it.word.lowercase()) }).sortedByDescending { it.frequency })
     }
 
     internal fun withPersonal(list: SwipeLexicon, own: Set<String>, extra: Set<String>): SwipeLexicon {

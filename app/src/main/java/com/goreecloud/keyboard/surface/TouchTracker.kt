@@ -59,13 +59,15 @@ internal class TouchTracker(private val actions: TouchActions) {
     var doubleTapShiftAllowed = true
         set(value) { field = value; if (!value) lastShiftTap = null }
 
+    /** How long a key is held before its other characters appear. */
+    var holdMs = HOLD_MS
     /** How long to wait before [longPress], or null when holding this key does nothing. */
     val holdDelay: Long? get() = when {
         start == null -> null
         mode == Mode.REPEAT -> REPEAT_MS
         mode != Mode.KEY -> null
-        start?.kind == KeyKind.DELETE || start?.kind == KeyKind.SHIFT -> HOLD_MS + 60
-        start?.alternates?.isNotEmpty() == true -> HOLD_MS
+        start?.kind == KeyKind.DELETE || start?.kind == KeyKind.SHIFT -> holdMs + 60
+        start?.alternates?.isNotEmpty() == true -> holdMs
         else -> null
     }
 

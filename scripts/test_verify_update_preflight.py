@@ -60,7 +60,7 @@ class UpdatePreflightTests(unittest.TestCase):
             with patch("verify_update_preflight.run", side_effect=[CERT, BADGE, PERMS]):
                 self.assertEqual(A, inspect(p, sha256(p), Path(d)).signer)
             with patch("verify_update_preflight.run", side_effect=[
-                CERT, BADGE, PERMS+"uses-permission: name='android.permission.INTERNET'\n"]):
+                CERT, BADGE, PERMS+"uses-permission: name='android.permission.READ_CONTACTS'\n"]):
                 with self.assertRaises(ValueError):
                     inspect(p, sha256(p), Path(d))
     def test_tool_failure_refused(self):

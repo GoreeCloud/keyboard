@@ -3,7 +3,7 @@ package com.goreecloud.keyboard.surface
 import com.goreecloud.keyboard.swipe.SwipeLayout
 import com.goreecloud.keyboard.swipe.SwipePoint
 
-internal enum class KeyKind { LETTER, SYMBOL, DIGIT, SHIFT, DELETE, MODE, SPACE, PUNCTUATION, ACTION }
+internal enum class KeyKind { LETTER, SYMBOL, DIGIT, SHIFT, DELETE, MODE, SPACE, PUNCTUATION, EMOJI, ACTION }
 
 /** One key in pixels inside the key area. [id] is what the key means; [alternates] appear when it is held. */
 internal data class KeyBox(
@@ -33,6 +33,7 @@ internal class KeyGrid(val keys: List<KeyBox>, val width: Float, val height: Flo
         const val MODE = "mode"
         const val SPACE = "space"
         const val ACTION = "action"
+        const val EMOJI = "emoji"
         private val LETTERS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         private val SYMBOLS = listOf("1234567890", "@#$%&*-+()", "\"':;!?/")
         private const val COLUMNS = 10
@@ -48,7 +49,7 @@ internal class KeyGrid(val keys: List<KeyBox>, val width: Float, val height: Flo
         private fun held(id: String, digit: String?): List<String> =
             HELD[id].orEmpty().map { it.toString() } + listOfNotNull(digit)
 
-        fun letters(width: Float, keyHeight: Float, gapX: Float, gapY: Float, numberRow: Boolean): KeyGrid {
+        fun letters(width: Float, keyHeight: Float, gapX: Float, gapY: Float, numberRow: Boolean, comma: Boolean = false): KeyGrid {
             val unit = (width + gapX) / COLUMNS
             val step = keyHeight + gapY
             val keys = ArrayList<KeyBox>()
@@ -71,7 +72,7 @@ internal class KeyGrid(val keys: List<KeyBox>, val width: Float, val height: Flo
             LETTERS[2].forEachIndexed { i, c -> key(c.toString(), KeyKind.LETTER, i + 1.5f, 1f, held = held(c.toString(), null)) }
             key(DELETE, KeyKind.DELETE, 8.5f, 1.5f)
             y += step
-            bottom(::key)
+            bottom(::key, comma)
             return KeyGrid(keys, width, y + keyHeight, unit)
         }
 
@@ -91,15 +92,18 @@ internal class KeyGrid(val keys: List<KeyBox>, val width: Float, val height: Flo
                 if (row == 2) key(DELETE, KeyKind.DELETE, 8.5f, 1.5f)
                 y += step
             }
-            bottom(::key)
+            bottom(::key, comma = true)
             return KeyGrid(keys, width, y + keyHeight, unit)
         }
 
-        private fun bottom(key: (String, KeyKind, Float, Float, String?, List<String>) -> Unit) {
+        private fun bottom(key: (String, KeyKind, Float, Float, String?, List<String>) -> Unit, comma: Boolean) {
             key(MODE, KeyKind.MODE, 0f, 1.5f, null, emptyList())
-            key(",", KeyKind.PUNCTUATION, 1.5f, 1f, null, held(",", null))
-            key(SPACE, KeyKind.SPACE, 2.5f, 5f, null, emptyList())
-            key(".", KeyKind.PUNCTUATION, 7.5f, 1f, null, held(".", null))
+            if (comma) key(",", KeyKind.PUNCTUATION, 1.5f, 1f, null, held(",", null))
+            else key(EMOJI, KeyKind.EMOJI, 1.5f, 1.2f, null, emptyList())
+            val from = if (comma) 2.5f else 2.7f
+            key(SPACE, KeyKind.SPACE, from, 7.5f - from, null, emptyList())
+            // Without a key of its own, the comma is the first choice of the full stop when that is held.
+            key(".", KeyKind.PUNCTUATION, 7.5f, 1f, if (comma) null else ",", if (comma) held(".", null) else listOf(",") + held(".", null) + held(",", null))
             key(ACTION, KeyKind.ACTION, 8.5f, 1.5f, null, emptyList())
         }
 

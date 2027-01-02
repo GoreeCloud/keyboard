@@ -69,7 +69,7 @@ import androidx.compose.ui.unit.sp
                 Image(painterResource(R.drawable.ic_keyboard), null, Modifier.size(56.dp))
                 Text("Your words.\nYour rhythm.", Modifier.padding(top = 16.dp).semantics { heading() }, colors.onKey, fontSize = 36.sp,
                     fontWeight = FontWeight.SemiBold, letterSpacing = (-.8).sp, lineHeight = 40.sp)
-                Text("A keyboard that works without the internet. What you write stays on this phone.", Modifier.padding(top = 10.dp), colors.soft, fontSize = 17.sp, lineHeight = 24.sp)
+                Text("A keyboard that works without the internet. What you write stays on this phone, unless you choose otherwise.", Modifier.padding(top = 10.dp), colors.soft, fontSize = 17.sp, lineHeight = 24.sp)
             }
             Spacer(Modifier.height(20.dp))
         }
@@ -134,7 +134,7 @@ import androidx.compose.ui.unit.sp
             Steps(0)
             Title("Turn it on")
             Text("Android needs you to do these two steps.", Modifier.padding(top = 8.dp, bottom = 14.dp), colors.soft, fontSize = 17.sp)
-            Step(1, enabled, "Allow Keyboard", "Android shows its standard warning for every keyboard. This one cannot use the internet.")
+            Step(1, enabled, "Allow Keyboard", "Android shows its standard warning for every keyboard. This one stays offline until you turn internet on.")
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.special))
             Step(2, selected, "Choose Keyboard", "Pick it in the list that opens. You can switch back at any time.")
         }

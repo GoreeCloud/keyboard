@@ -24,9 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalView
@@ -90,10 +87,9 @@ private val Gap = 5.dp
     val lit = on || down && !off
     val fill = when { face == Face.MAIN -> colors.accent; lit -> colors.tint; face == Face.KEY -> colors.key; else -> colors.special }
     val ink = when { face == Face.MAIN -> colors.onAccent; off -> colors.soft; lit -> colors.onTint; else -> colors.onKey }
-    val corner = if (face == Face.MAIN) 23.dp else 12.dp
+    val corner = if (face == Face.MAIN) 26.dp else colors.shape.radius
     Box(Modifier.width(width).fillMaxHeight()
-        .drawBehind { if (face == Face.KEY && !lit) drawRoundRect(colors.keyEdge, Offset(0f, 1.dp.toPx()), size, CornerRadius(corner.toPx())) }
-        .clip(RoundedCornerShape(corner)).background(fill)
+        .clip(RoundedCornerShape(corner)).keyFace(colors, fill, corner, filled = face != Face.KEY || lit)
         .then(if (on) Modifier.border(2.dp, colors.accent, RoundedCornerShape(corner)) else Modifier)
         .pointerInput(tool) {
             detectTapGestures(onPress = {
@@ -102,7 +98,7 @@ private val Gap = 5.dp
                 if (KeyboardSettings.choices.buzz) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                 var repeated = false
                 val hold = if (!tool.repeats) null else scope.launch {
-                    delay(TouchTracker.HOLD_MS)
+                    delay(KeyboardSettings.choices.hold.millis)
                     while (true) { repeated = true; latest(); delay(TouchTracker.REPEAT_MS) }
                 }
                 try { if (tryAwaitRelease() && !repeated) latest() } finally { hold?.cancel(); down = false }

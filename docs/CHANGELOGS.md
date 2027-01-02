@@ -1,5 +1,16 @@
 # Changelogs
 
+## 2027-01-02 — the new look, tools, snippets, and optional internet (development candidate, 0.2.0-dev, version code 5)
+- **The approved new look:** rounded board, the ribbon on the space bar, an emoji key, a lit middle suggestion, and the grammar fix shown as from and to with "Keep". The comma is the first choice of a held full stop; a comma key can take the place of the emoji key in settings.
+- **Themes:** six styles (White, Mist, Tinted, Full color, Night, Black), four key shapes and twelve colors, each checked for contrast by a unit test. Night can follow the phone.
+- **Twenty tools** open from the grid button. Up to six are pinned above the keys, chosen in the keyboard or in settings. New: redo, snippets, voice typing by the phone's own voice keyboard, a floating keyboard, private typing, web search of marked words, Ask AI and Translate.
+- **Copied items** are colored cards with the minutes that are left. One tap pastes. Holding an item or its three dots opens pin, edit, copy, share, open, add to, snippet, delete and five colors.
+- **Snippets:** up to 100 short forms, encrypted on the phone. Delete undoes one.
+- **Settings** are grouped as in the drawing, with sound, hold time, comma key, two-space full stop and the order of the tools.
+- **Internet, off at first.** Keyboard now has the internet permission. `OnlineClient` is the only code that uses it: encrypted addresses only, no redirects, limited answers, no logs, and only after a tap. It serves AI writing help and translation by the person's own GoreeCloud AI server or OpenRouter key, word meanings from Wiktionary, and word packs. Only the text shown in the panel is sent. Half an answer is never offered, and nothing is replaced when the text has changed meanwhile. Private typing closes all of it.
+- **Eight word packs** in `word-packs/`: Spanish, French, first names, health, cooking, sports, places and technology. The app fixes their size, SHA-256 and commit, so a changed file is refused. Words with accents are found by plain letters: "manana" becomes "mañana".
+- **Limits:** no real AI answer has been tried yet. Back up of settings is not built.
+
 ## 2027-01-02 — white, more words, and copied text that saves itself (development candidate, 0.1.3-dev, version code 4)
 - **White at first,** with neutral grays in place of the brownish ones, in the keyboard and in the app. Dark is neutral too. "Follow the phone" stays a choice; whoever chose light or dark keeps it.
 - **114,000 US English words** in place of 50,000, more than 100,000 of them without counting forms such as "week's". Measured on the same simulated typing and swipes, from before to after: swipes right at once 93.7% to 93.6%, sloppy ones 84.9% to 84.6%, mistakes fixed by themselves 87.9% to 86.8%. The last one is the price: a slip such as "tink" is now a known word, so the right word is offered in place of being written. A rare word is never replaced, but the everyday word it may be a slip for is offered. Insults among the added words are left out.
