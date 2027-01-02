@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the lists that are on from the start: hyphenated words, well-known names and the GoreeCloud Dictionary.
 
-Usage: build_known_names.py <entities.tsv> <output .tsv.gz>
+Usage: build_known_names.py <entities.tsv> <output .tsv>
 
 Sources:
 - entities.tsv: English labels from Wikidata (CC0 1.0), `kind<TAB>label<TAB>number of Wikipedias with a page about it`. Kinds are
@@ -11,9 +11,7 @@ Sources:
 
 The result is the same for the same sources.
 """
-import gzip
 import hashlib
-import io
 import re
 import sys
 from pathlib import Path
@@ -86,12 +84,11 @@ def main() -> None:
     own = lines(HERE / "words/goreecloud.txt")
     out += [f"g\t{115 if ' ' not in word else 255}\t{word}" for word in dict.fromkeys(own)]
     out += [f"n\t{weight}\t{text}" for text, weight in phrases + words]
-    buffer = io.BytesIO()
-    with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0, compresslevel=9) as target:
-        target.write(("\n".join(out) + "\n").encode("utf-8"))
-    Path(sys.argv[2]).write_bytes(buffer.getvalue())
+    # Not compressed: Android's packaging compresses it anyway, and it unpacks and renames files that end in .gz.
+    result = ("\n".join(out) + "\n").encode("utf-8")
+    Path(sys.argv[2]).write_bytes(result)
     print(len(hyphenated), "hyphenated,", len(own), "GoreeCloud,", len(phrases), "names of several words,", len(words), "single words", counts)
-    print(len(buffer.getvalue()), hashlib.sha256(buffer.getvalue()).hexdigest())
+    print(len(result), hashlib.sha256(result).hexdigest())
 
 
 if __name__ == "__main__":

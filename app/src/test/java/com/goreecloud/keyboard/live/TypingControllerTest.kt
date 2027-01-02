@@ -433,6 +433,19 @@ class TypingControllerTest {
         assertEquals("what this person writes here comes first", "zorbix", typing.strip.chips.first()?.text)
     }
 
+    @Test fun aCapitalAloneDoesNotHideTheNextWords() {
+        val editor = FakeEditor()
+        val typing = TypingController { editor }.apply { words = WordHelper(lexicon, language = Language(tinyModel("^ i\tam", "i\tam"))); start(everything.copy(predict = true)) }
+        typing.type("i ")
+        assertEquals("I ", editor.text)
+        assertEquals(listOf("am"), typing.strip.chips.map { it?.text })
+        assertTrue(typing.choose(0))
+        assertEquals("I am ", editor.text)
+        val other = FakeEditor()
+        controller(other).apply { type("i "); assertTrue(undo()) }
+        assertEquals("i ", other.text)
+    }
+
     @Test fun nothingIsCountedWhereItIsNotAllowed() {
         val patterns = Patterns()
         listOf(TypingRules(), everything.copy(predict = true), everything.copy(prose = false)).forEach { rules ->
@@ -457,6 +470,7 @@ class TypingControllerTest {
         assertTrue(typing.undo())
         typing.type("teh ")
         assertEquals("the person meant it", "teh teh ", editor.text)
+        typing.type("at ")
         assertTrue(patterns.knows("teh"))
         val quiet = FakeEditor()
         controller(quiet).apply { type("teh "); undo(); type("teh ") }

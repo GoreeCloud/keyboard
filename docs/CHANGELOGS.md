@@ -1,5 +1,10 @@
 # Changelogs
 
+## 2027-01-02 — the bundled lists reach the phone (development candidate, 0.3.1-dev, version code 7)
+- **Fixed:** hyphenated words, well-known names, misspellings and the GoreeCloud Dictionary were missing on phones in 0.3.0-dev. Android's packaging unpacks files that end in `.gz` and drops the ending, so the app did not find its list. Unit tests read the file directly and could not see this; the runtime test now types "uptodate". A missing list is also noted in the system log.
+- When only a capital was added, as in "I", the next words are shown in place of the fix. Delete still takes it back.
+- A word whose fix was taken back once counts as the person's own when it is used again, not at once. Counts from 0.3.0-dev start anew.
+
 ## 2027-01-02 — a new language engine (development candidate, 0.3.0-dev, version code 6)
 - **One engine for everything.** Next words, half-typed words, fixes and swipes are all weighed in the same way: how likely is this word here, and how far is it from what the fingers did. It replaces the counted next-word list.
 - **A language model of our own** (5.5 MB, offline) looks at the two words before, the one before, and the kinds of words before. The 64 kinds are learned, and come out as verbs, pronouns, adjectives, family members, places and so on.

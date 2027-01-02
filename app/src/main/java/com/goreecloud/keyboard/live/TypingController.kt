@@ -63,6 +63,8 @@ internal class TypingController(private val editor: () -> EditorPort?) {
     private var swiped: Swiped? = null
     private var fixed: Fixed? = null
     private var lastSpace: Long? = null
+    /** "i" became "I". Nobody needs to be told, so the next words are shown. Delete still takes it back. */
+    private val onlyCapitals get() = fixed?.let { it.end == " " && it.from.equals(it.to, ignoreCase = true) } == true
     /** What a tapped suggestion wrote, with the space that we added. That space makes room for punctuation. */
     private var chosen: String? = null
     private val removed = ArrayList<String>()
@@ -387,7 +389,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
             refresh(newWord = true)
             return true
         }
-        if (fixed != null) return if (chip.kind == ChipKind.KEEP_TYPED) undo() else true
+        if (fixed != null && !onlyCapitals) return if (chip.kind == ChipKind.KEEP_TYPED) undo() else true
         val before = nearby() ?: return false
         val typed = wordAtEnd(before)
         if (typed.isEmpty() || insideWord(port) || !port.replaceBefore(typed.length, chip.text + " ")) return false
@@ -403,7 +405,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
     fun nextWordPreview(): List<String> {
         if (!rules.readsNearby || !rules.suggest || !rules.prose || !rules.predict) return emptyList()
         val port = editor() ?: return emptyList()
-        if (port.hasSelection() || swiped != null || fixed != null) return emptyList()
+        if (port.hasSelection() || swiped != null || fixed != null && !onlyCapitals) return emptyList()
         val before = port.before(NEARBY) ?: return emptyList()
         val after = port.after(1) ?: return emptyList()
         if (after.isNotEmpty()) return emptyList()
@@ -426,7 +428,7 @@ internal class TypingController(private val editor: () -> EditorPort?) {
     private fun chips(): List<Chip?> {
         if (!rules.suggest) return emptyList()
         swiped?.let { return listOf(it.others.getOrNull(0).chip(), Chip(it.word, ChipKind.MAIN), it.others.getOrNull(1).chip()) }
-        fixed?.let { return listOf(Chip(it.from, ChipKind.KEEP_TYPED), Chip(it.to, ChipKind.MAIN), null) }
+        fixed?.takeIf { !onlyCapitals }?.let { return listOf(Chip(it.from, ChipKind.KEEP_TYPED), Chip(it.to, ChipKind.MAIN), null) }
         val port = editor() ?: return emptyList()
         if (port.hasSelection()) return emptyList()
         val before = nearby() ?: return emptyList()

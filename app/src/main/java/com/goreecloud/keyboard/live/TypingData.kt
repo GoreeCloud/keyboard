@@ -52,6 +52,8 @@ internal object TypingData {
                 // Typing help works without these two, only less well.
                 val best = runCatching { app.assets.open(LanguageModel.ASSET).use(LanguageModel::read) }.getOrNull()
                 val names = runCatching { app.assets.open(KnownNames.ASSET).use(KnownNames::read) }.getOrNull()
+                // Only the fact, for a test on a device: a missing list must not go unnoticed again.
+                if (best == null || names == null) android.util.Log.w("Keyboard", "A bundled language list is missing")
                 main.post {
                     lexicon = list; model = best; known = names
                     build(app)

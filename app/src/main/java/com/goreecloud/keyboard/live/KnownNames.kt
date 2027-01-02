@@ -2,7 +2,6 @@ package com.goreecloud.keyboard.live
 
 import com.goreecloud.keyboard.swipe.SwipeWord
 import java.io.InputStream
-import java.util.zip.GZIPInputStream
 
 /**
  * Lists that are on from the start: hyphenated words, well-known names (teams, leagues, artists, films, shows, games and more)
@@ -20,14 +19,14 @@ internal class KnownNames(val entries: List<Entry>) {
     fun phrases(kinds: Set<Kind>): List<Pair<String, Int>> = entries.filter { it.kind in kinds && ' ' in it.text }.map { it.text to it.weight }
 
     companion object {
-        const val ASSET = "lexicon/known_names.tsv.gz"
+        const val ASSET = "lexicon/known_names.tsv"
         private const val MAX = 60_000
         private val TEXT = Regex("[\\p{L}\\p{N}][\\p{L}\\p{N} '&.!:-]{1,63}")
 
         /** Lines are `kind<TAB>weight<TAB>text`; lines starting with `#` describe the sources. A malformed list is refused as a whole. */
         fun read(input: InputStream): KnownNames {
             val entries = ArrayList<Entry>(20_000)
-            GZIPInputStream(input).bufferedReader(Charsets.UTF_8).useLines { lines ->
+            input.bufferedReader(Charsets.UTF_8).useLines { lines ->
                 lines.forEach { line ->
                     if (line.startsWith("#")) return@forEach
                     val (mark, weight, text) = line.split('\t')

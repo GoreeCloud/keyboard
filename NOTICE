@@ -25,7 +25,7 @@ Licensed under Creative Commons Attribution 2.0 France: https://creativecommons.
 Changes: only counts of neighbouring words were kept, no sentence; names became one sign, rare words were left out,
 and everyday messages were added by GoreeCloud. Made by scripts/build_language_model.py.
 
-Well-known names: app/src/main/assets/lexicon/known_names.tsv.gz
+Well-known names: app/src/main/assets/lexicon/known_names.tsv
 Names taken from English labels in Wikidata, https://www.wikidata.org, which are in the public domain (CC0 1.0). Names may be trademarks of
 their owners; they are only there so that they can be typed. Hyphenated words, misspellings and GoreeCloud terms were written by GoreeCloud.
 Made by scripts/build_known_names.py.

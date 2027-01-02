@@ -70,7 +70,8 @@ internal class Patterns {
     fun keep(word: String) {
         if (!WORD.matches(word)) return
         val lower = word.lowercase(Locale.ROOT)
-        words.add(lower, KNOWN); shown[lower] = word; version++; changed = true
+        // Once can be a mistake. The second time, or when the word is used again, it counts as one.
+        words.add(lower, KNOWN - 1); shown[lower] = word; version++; changed = true
     }
 
     /** Words of the person's own, written often enough to be no slip. */
@@ -108,7 +109,7 @@ internal class Patterns {
         changed = false
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeInt(1)
+            out.writeInt(2)
             listOf(words, pairs, triples).forEach { counts -> out.writeInt(counts.all.size); counts.all.forEach { (key, count) -> out.writeUTF(key); out.writeShort(count) } }
             val own = shown.filterKeys { it in words.all }
             out.writeInt(own.size); own.forEach { (key, value) -> out.writeUTF(key); out.writeUTF(value) }
@@ -126,7 +127,10 @@ internal class Patterns {
         private val WORD = Regex("[A-Za-z](?:['-]?[A-Za-z]){0,23}")
 
         fun decode(bytes: ByteArray): Patterns = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-            require(input.readInt() == 1)
+            val version = input.readInt()
+            // The first test build gave a word that was taken back too much weight. Its few counts start anew.
+            if (version == 1) return@use Patterns()
+            require(version == 2)
             val all = Patterns()
             listOf(all.words, all.pairs, all.triples).forEachIndexed { index, counts ->
                 val size = input.readInt()

@@ -160,7 +160,7 @@ class LanguageTest {
         assertEquals(patterns.size, again.size)
         assertEquals(patterns.mix("see", "you", "tomorrow", .01), again.mix("see", "you", "tomorrow", .01), 1e-9)
         assertTrue(again.mix("see", "you", "tomorrow", .01) > .3)
-        listOf(bytes.copyOf(bytes.size - 1), bytes + 0, ByteArray(4), byteArrayOf(0, 0, 0, 1, 127, 0, 0, 0)).forEach { damaged -> assertTrue(runCatching { Patterns.decode(damaged) }.isFailure) }
+        listOf(bytes.copyOf(bytes.size - 1), bytes + 0, ByteArray(4), byteArrayOf(0, 0, 0, 2, 127, 0, 0, 0)).forEach { damaged -> assertTrue(runCatching { Patterns.decode(damaged) }.isFailure) }
         patterns.learn("a", "b", "pass1234", false); patterns.learn("a", "b", "two words", false); patterns.learn("a", "b", "x".repeat(40), false)
         assertEquals("only plain words are ever kept", again.size, patterns.size)
     }
