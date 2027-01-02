@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); refresh() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) { refresh(); if (page == Page.MY_WORDS && personal == null) readWords(); takeItem() } else close()
+        if (hasFocus) { refresh(); if (page == Page.MY_WORDS && personal == null) readWords(); if (page == Page.SAVED) clipboard.show(); takeItem() } else close()
     }
 
     /** Another app may open a page by name, such as `saved`. It can only show the page; it cannot change anything. */

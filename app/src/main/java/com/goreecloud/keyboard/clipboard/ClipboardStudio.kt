@@ -55,6 +55,8 @@ internal class ClipboardStudio(private val context: Context, private val foregro
     private var wanted by mutableStateOf<String?>(null)
 
     fun want(id: String?) { wanted = id }
+    /** Opens the list as soon as this page is really in front. Before that, nothing is read. */
+    fun show() { if (!opened && !error) open() }
     /** Only for a page of this app, never for another one. */
     fun text(id: String): String? = if (!foreground()) null else runCatching { store.load().active(System.currentTimeMillis()).items.find { it.id == id }?.text }.getOrNull()
 
@@ -160,7 +162,7 @@ internal class ClipboardStudio(private val context: Context, private val foregro
         PanelText(if (keeps) "What you copy on this phone waits here and in the keyboard, ready to paste with one tap. It leaves after 10 minutes unless you pin it. It is encrypted and stays on this phone."
             else "Save copied text here and paste it from the keyboard with one tap. It leaves after 10 minutes unless you pin it. It is encrypted and stays on this phone.")
         if (status.isNotEmpty()) PanelText(status, strong = true)
-        LaunchedEffect(Unit) { if (!opened && !error) open() }
+        LaunchedEffect(Unit) { show() }
         if (!opened) {
             MainButton("Open saved clipboard", Modifier.fillMaxWidth()) { open() }
         } else {
