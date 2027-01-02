@@ -19,16 +19,19 @@ internal object DictionaryCatalog {
     fun normalize(word: String): String? = word.trim().takeIf {
         it.length in 1..SuggestionEngine.MAX_TOKEN && it.all { c -> c in 'a'..'z' || c in 'A'..'Z' }
     }?.lowercase(Locale.ROOT)
+    private val OWN = Regex("[A-Za-z]+(?:'[A-Za-z]+)*")
+    /** A word of the person's own keeps its capitals: "GoreeCloud" stays "GoreeCloud". */
+    fun own(word: String): String? = word.trim().replace('\u2019', '\'').takeIf { it.length in 1..SuggestionEngine.MAX_TOKEN && OWN.matches(it) }
     fun words(domains: Set<DomainDictionary>, personal: Set<String>): List<String> {
-        require(personal.size <= MAX_PERSONAL && personal.all { normalize(it) == it })
+        require(personal.size <= MAX_PERSONAL && personal.all { own(it) == it })
         // Keep exact words protected from fuzzy correction; use curated priority for prefixes.
-        return (personal.sorted() + EnglishLexicon.words + DomainDictionary.entries.filter { it in domains }
+        return (personal.mapNotNull(::normalize).sorted() + EnglishLexicon.words + DomainDictionary.entries.filter { it in domains }
             .flatMap { it.words }).distinct().also { require(it.size <= SuggestionEngine.MAX_WORDS) }
     }
     fun add(current: Set<String>, word: String): Set<String>? {
-        val normalized = normalize(word) ?: return null
-        if (normalized in current) return current
+        val written = own(word) ?: return null
+        if (written in current) return current
         if (current.size >= MAX_PERSONAL) return null
-        return current + normalized
+        return current + written
     }
 }

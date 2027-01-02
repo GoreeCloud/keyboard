@@ -11,7 +11,7 @@ Derived from the Android Open Source Project, platform/packages/inputmethods/Lat
 dictionaries/en_US_wordlist.combined.gz (version 54).
 Copyright (c) 2008-2014, The Android Open Source Project.
 Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
-Changes: filtered, shortened to 50,000 words, given newer everyday words, and reformatted by scripts/build_english_lexicon.py.
+Changes: filtered, shortened to 114,000 words, given newer everyday words, and reformatted by scripts/build_english_lexicon.py.
 Only the word list was imported from there. The swipe decoder is GoreeCloud's own code.
 
 Emoji names and search words: app/src/main/assets/emoji/en.tsv

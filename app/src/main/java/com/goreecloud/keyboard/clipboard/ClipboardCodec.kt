@@ -33,7 +33,8 @@ internal object ClipboardCodec {
                 val text = input.readUTF()
                 val color = ClipColor.valueOf(input.readUTF())
                 val expiresAt = input.readLong()
-                if (schema == 1) SavedClip(id, text, color, expiresAt)
+                if (schema == 1) SavedClip(id, text, color, expiresAt,
+                    createdAt = (expiresAt - ClipboardCollection.FIRST_TTL_MS).coerceAtLeast(1))
                 else SavedClip(id, text, color, expiresAt, input.readUTF(), input.readLong(), input.readBoolean())
             }
             require(input.read() == -1)

@@ -33,9 +33,10 @@ import com.goreecloud.keyboard.MainButton
 import com.goreecloud.keyboard.PanelText
 import com.goreecloud.keyboard.Pill
 import com.goreecloud.keyboard.SoftButton
+import com.goreecloud.keyboard.settings.KeyboardSettings
 import com.goreecloud.keyboard.surface.Glyph
 
-/** Explicit foreground saves, no listener, background reads or automatic import. */
+/** The person's copied and saved text in settings. The keyboard takes in copied text by itself; see KeyboardService.keepCopy. */
 internal class ClipboardStudio(private val context: Context, private val foreground: () -> Boolean) {
     private val store by lazy { ClipboardStore(context) }
     private val system get() = context.getSystemService(ClipboardManager::class.java)
@@ -148,7 +149,9 @@ internal class ClipboardStudio(private val context: Context, private val foregro
     @OptIn(ExperimentalLayoutApi::class)
     @Composable fun Panel() {
         val colors = LocalKeyboardColors.current
-        PanelText("Save copied text here and paste it from the keyboard with one tap. Items leave after 24 hours unless you pin them. They are encrypted and stay on this phone.")
+        val keeps = KeyboardSettings.choices.history
+        PanelText(if (keeps) "What you copy on this phone waits here and in the keyboard, ready to paste with one tap. It leaves after 10 minutes unless you pin it. It is encrypted and stays on this phone."
+            else "Save copied text here and paste it from the keyboard with one tap. It leaves after 10 minutes unless you pin it. It is encrypted and stays on this phone.")
         if (status.isNotEmpty()) PanelText(status, strong = true)
         if (!opened) {
             MainButton("Open saved clipboard", Modifier.fillMaxWidth()) { open() }

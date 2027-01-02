@@ -11,11 +11,16 @@ import re
 import sys
 
 SOURCE_SHA256 = "0f78dd455b532be169a23f233227b811fabced4b5bd7fc9c40cc05839793bcbd"
-LIMIT = 50_000
+# At least 100,000 words, not counting forms such as "Beth's".
+LIMIT = 114_000
 NAME_MARGIN = 40
 WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)*")
 # Also left out by GoreeCloud, because the source does not mark them.
-BLOCKED = {"bitch", "bitches", "dyke", "dykes", "rapes", "retard", "retarded", "retards"}
+BLOCKED = {"bitch", "bitches", "dyke", "dykes", "rapes", "retard", "retarded", "retards"} | set(
+    "boob boobs chink chinks chinky coon coons darkie darkies dicks fag fags faggot faggots faggoted gangbang gangbangs gangbanged "
+    "gangbanger gangbangers gangbanging golliwog golliwogs gollywog gook gooks gyp gyps gypped gypping halfbreed homos honky honkies "
+    "kafir kafirs lezzes masturbator masturbators mongoloid mongoloids mongolism mulattoes mulattos niggard niggardly paki pakis poof "
+    "queers queerest raper rapers retardate retardates slutty spic spics squaw squaws threesome threesomes wetback wetbacks wog wogs".split())
 LEFT_OUT = ("offensive", "australian", "babytalk")
 # Everyday words that the 2014 source lacks or ranks too low. Chosen by GoreeCloud; the frequency is our estimate.
 ADDED = {
@@ -64,7 +69,7 @@ def build(raw: bytes) -> str:
             continue
         if len(word) > 1 and word.isupper() and len(word) > 5:
             continue
-        if key in BLOCKED:
+        if key.removesuffix("'s") in BLOCKED:
             continue
         forms.setdefault(key, {})[word] = frequency
     best = {}

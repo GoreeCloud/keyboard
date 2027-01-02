@@ -1,5 +1,16 @@
 # Clipboard Studio — local implementation and Open Sync admission
 
+## January 1, 2027 — copied text arrives by itself
+
+The founder asked that all copied text goes to the keyboard and that text which is not pinned is removed after 10 minutes. This section replaces every older statement below about explicit saving only, no listener, 30 items, 4,096 characters and 24 hours.
+
+- `KeyboardService` listens for copies while it is the active keyboard. Android gives other apps no such access in the background. `CopiedText` takes plain text and the plain text of styled copies. It refuses text with Android's secret mark, pictures, files and app links.
+- **Limit:** an app that copies a password without that mark cannot be told apart. The switch "Keep what I copy" turns the whole thing off.
+- Removal runs on a timer while the phone is awake, and again when the screen turns on and when the keyboard starts. Items past their time are never shown, even before they are removed. When Android has stopped the keyboard, the encrypted remains go at its next start.
+- Items from the first file format and items saved before this version keep the time they already had.
+- While the phone is locked, the keyboard shows none of it.
+- Android's own clipboard is separate. Keyboard does not clear it.
+
 ## Founder requirements (December 9, 2026)
 
 Clipboard items must support cross-device synchronization, manual rearrangement and color coding. Preserve stable item identity, user-defined ordering and color metadata across qualified devices. Local-only operation must remain available. This is a family clipboard collection, not a live stream of everything copied or typed.

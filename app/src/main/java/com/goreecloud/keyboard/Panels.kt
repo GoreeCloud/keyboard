@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.goreecloud.keyboard.settings.KeyboardSettings
 import com.goreecloud.keyboard.surface.Glyph
 import com.goreecloud.keyboard.surface.KeyBox
 import com.goreecloud.keyboard.surface.KeyGrid
@@ -111,9 +112,11 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.section(name: St
     val colors = LocalKeyboardColors.current
     when (state) {
         SavedState.Loading -> Unit
+        SavedState.Locked -> PanelMessage("Unlock the phone first", "What you copied stays hidden while the phone is locked.", handler, action = false)
         SavedState.Unavailable -> PanelMessage("Your saved items cannot be opened.", "Open settings to check them. Nothing was changed.", handler)
         is SavedState.Ready -> if (state.items.isEmpty())
-            PanelMessage("Nothing saved yet", "Copy some text, then save it in Keyboard's settings. It appears here to paste with one tap.", handler)
+            if (KeyboardSettings.choices.history) PanelMessage("Nothing copied yet", "What you copy appears here to paste with one tap. It leaves after 10 minutes unless you pin it in settings.", handler)
+            else PanelMessage("Nothing saved yet", "Copy some text, then save it in Keyboard's settings. It appears here to paste with one tap.", handler)
         else LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(150.dp), Modifier.fillMaxSize(),
             verticalItemSpacing = 8.dp, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 2.dp)) {
             items(state.items) { clip ->
@@ -131,13 +134,13 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.section(name: St
     }
 }
 
-@Composable private fun PanelMessage(title: String, text: String, handler: KeyboardHandler) {
+@Composable private fun PanelMessage(title: String, text: String, handler: KeyboardHandler, action: Boolean = true) {
     val colors = LocalKeyboardColors.current
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Glyph(Glyph.SAVED, colors.accent, size = 34.dp)
         Text(title, Modifier.padding(top = 8.dp), colors.onKey, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Text(text, Modifier.padding(top = 2.dp, bottom = 10.dp), colors.soft, fontSize = 14.sp, lineHeight = 19.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Box(Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(colors.tint).clickable(role = Role.Button, onClick = handler::settings)
+        if (action) Box(Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(colors.tint).clickable(role = Role.Button, onClick = handler::settings)
             .padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { Text("Open settings", color = colors.onTint, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
     }
 }

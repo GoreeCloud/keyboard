@@ -1,18 +1,17 @@
 package com.goreecloud.keyboard.live
 
 import com.goreecloud.keyboard.swipe.SwipeCandidate
+import java.util.Locale
 
-/** Re-rank only existing geometrically admitted candidates, never invent a swiped word. */
+/** Orders the words that fit a finger's path by how well they fit the sentence, too. It never invents a word. */
 internal object ContextualSwipe {
-    private const val MAX_BONUS = 0.35
-    fun rank(candidates: List<SwipeCandidate>, before: String?, nextWords: NextWordList?): List<SwipeCandidate> {
+    /** Chosen by measuring simulated swipes inside sentences that were kept apart. See docs/SWIPE_TYPING.md. */
+    const val WEIGHT = 1.6
+
+    fun rank(candidates: List<SwipeCandidate>, before: String?, nextWords: NextWordList?, weight: Double = WEIGHT): List<SwipeCandidate> {
         if (before.isNullOrEmpty() || candidates.size < 2) return candidates
-        val context = if (before.endsWith(' ')) before else "$before "
-        val predicted = NextWordEngine.predict(nextWords, context)
-        if (predicted.isEmpty()) return candidates
-        return candidates.sortedByDescending {
-            val position = predicted.indexOfFirst { word -> word.equals(it.word, ignoreCase = true) }
-            it.score + if (position >= 0) MAX_BONUS / (position + 1) else 0.0
-        }
+        val fits = NextWordEngine.fits(nextWords, if (before.endsWith(' ')) before else "$before ".takeLast(NextWordEngine.CONTEXT_LIMIT))
+        if (fits.isEmpty()) return candidates
+        return candidates.sortedByDescending { it.score + weight * (fits[it.word.lowercase(Locale.ROOT)] ?: 0.0) }
     }
 }

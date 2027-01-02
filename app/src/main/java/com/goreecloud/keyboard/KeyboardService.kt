@@ -1,9 +1,16 @@
 package com.goreecloud.keyboard
 
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyCharacterMap
@@ -32,7 +39,9 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.goreecloud.keyboard.clipboard.ClipboardCollection
 import com.goreecloud.keyboard.clipboard.ClipboardStore
+import com.goreecloud.keyboard.clipboard.CopiedText
 import com.goreecloud.keyboard.clipboard.clipColor
 import com.goreecloud.keyboard.live.Casing
 import com.goreecloud.keyboard.live.EditorPort
@@ -105,6 +114,43 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
         KeyboardSettings.open(this)
         TypingData.load(this)
+        runCatching { clipboard.addPrimaryClipChangedListener(copied) }
+        registerReceiver(awake, IntentFilter(Intent.ACTION_SCREEN_ON))
+        removeOld()
+    }
+
+    private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
+    private val later = Handler(Looper.getMainLooper())
+    private val copied = ClipboardManager.OnPrimaryClipChangedListener { keepCopy() }
+    private val due = Runnable { removeOld() }
+    /** The waiting below stands still while the phone sleeps, so it is checked again when the screen turns on. */
+    private val awake = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) = removeOld()
+    }
+
+    /** Android lets the active keyboard see what was copied. It stays encrypted on this phone and is never logged. */
+    private fun keepCopy() {
+        if (!KeyboardSettings.choices.history) return
+        runCatching {
+            val text = CopiedText.of(clipboard.primaryClip) ?: return
+            val store = ClipboardStore(this)
+            store.load().capture(text, System.currentTimeMillis())?.let(store::save)
+        }
+        removeOld()
+    }
+
+    /** Takes out what is older than ten minutes and not pinned, then waits for the next one. */
+    private fun removeOld() {
+        later.removeCallbacks(due)
+        runCatching {
+            val store = ClipboardStore(this)
+            val all = store.load()
+            val now = System.currentTimeMillis()
+            val rest = all.active(now)
+            if (rest.items.size != all.items.size) store.save(rest)
+            rest.nextExpiry()?.let { later.postDelayed(due, (it - now).coerceIn(1_000, ClipboardCollection.TTL_MS) + 250) }
+        }
+        if (screen.panel == Panel.SAVED) screen = screen.copy(saved = loadSaved())
     }
 
     // Compose's window recomposer resolves the owner from the IME window's content
@@ -438,7 +484,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         assets.open(EmojiCatalog.ASSET).use { EmojiCatalog.read(it, paint::hasGlyph) }
     }.getOrNull()
 
-    private fun loadSaved(): SavedState = try {
+    private fun loadSaved(): SavedState = if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) SavedState.Locked else try {
         val items = ClipboardStore(this).load().active(System.currentTimeMillis()).items
         SavedState.Ready(items.sortedByDescending { it.pinned }.map { PanelClip(it.title, it.text, clipColor(it.color), it.pinned) })
     } catch (_: Exception) { SavedState.Unavailable }
@@ -473,6 +519,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     }
 
     override fun onDestroy() {
+        later.removeCallbacks(due)
+        runCatching { clipboard.removePrimaryClipChangedListener(copied) }
+        runCatching { unregisterReceiver(awake) }
         end()
         view?.disposeComposition()
         view = null

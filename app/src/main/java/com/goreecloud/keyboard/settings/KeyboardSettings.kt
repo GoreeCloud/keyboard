@@ -23,7 +23,8 @@ internal data class KeyboardChoices(
     val slideSpace: Boolean = true,
     val buzz: Boolean = false,
     val accent: Accent = Accent.EMBER,
-    val look: Look = Look.PHONE,
+    /** White, until the person chooses otherwise. */
+    val look: Look = Look.LIGHT,
     val hand: Hand = Hand.OFF,
     val letters: LetterSize = LetterSize.NORMAL,
     /** Key height in percent of the standard height. */
@@ -33,6 +34,8 @@ internal data class KeyboardChoices(
     val topics: Set<DomainDictionary> = emptySet(),
     val predict: Boolean = true,
     val grammar: Boolean = true,
+    /** What is copied on the phone waits in the keyboard for ten minutes. */
+    val history: Boolean = true,
 ) {
     init { require(height in HEIGHT) }
     companion object { val HEIGHT = 80..130 }
@@ -71,10 +74,10 @@ internal object KeyboardSettings {
     internal fun write(value: KeyboardChoices): Map<String, Any> = mapOf(
         "swipe" to value.swipe, "trail" to value.trail, "suggest" to value.suggest, "fix" to value.fix,
         "capitals" to value.capitals, "numberRow" to value.numberRow, "slideSpace" to value.slideSpace, "buzz" to value.buzz,
-        "accent" to value.accent.name, "look" to value.look.name, "hand" to value.hand.name, "letters" to value.letters.name,
+        "accent" to value.accent.name, "shade" to value.look.name, "hand" to value.hand.name, "letters" to value.letters.name,
         "height" to value.height, "setupDone" to value.setupDone,
         // Not "predict": test builds before January 1, 2027 stored that as off without the person choosing it.
-        "nextWords" to value.predict, "grammar" to value.grammar,
+        "nextWords" to value.predict, "grammar" to value.grammar, "history" to value.history,
         "topics" to value.topics.map { it.name }.sorted().joinToString(","),
     )
 
@@ -87,13 +90,14 @@ internal object KeyboardSettings {
             flag("capitals", base.capitals), flag("numberRow", base.numberRow), flag("slideSpace", base.slideSpace),
             flag("buzz", base.buzz),
             Accent.entries.find { it.name == values["accent"] } ?: base.accent,
-            Look.entries.find { it.name == values["look"] } ?: base.look,
+            // Before January 2, 2027, "follow the phone" was stored without anyone choosing it. Light and dark were chosen.
+            Look.entries.find { it.name == values["shade"] } ?: Look.entries.find { it.name == values["look"] && it != Look.PHONE } ?: base.look,
             Hand.entries.find { it.name == values["hand"] } ?: base.hand,
             LetterSize.entries.find { it.name == values["letters"] } ?: base.letters,
             (values["height"] as? Int)?.takeIf { it in KeyboardChoices.HEIGHT } ?: base.height,
             flag("setupDone", base.setupDone),
             (values["topics"] as? String).orEmpty().split(',').mapNotNull { name -> DomainDictionary.entries.find { it.name == name } }.toSet(),
-            flag("nextWords", base.predict), flag("grammar", base.grammar),
+            flag("nextWords", base.predict), flag("grammar", base.grammar), flag("history", base.history),
         )
     }
 }

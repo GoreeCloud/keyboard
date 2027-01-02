@@ -122,11 +122,11 @@ class EncryptedStorageRuntimeTest {
             // Independent durable ordering/color check, separate from UI semantics.
             val secondId = "00000000-0000-4000-8000-000000000002"
             val second = requireNotNull(ClipboardStore(context).load().add("GC synthetic second sample", now + 1, secondId))
-            val reordered = second.move(id, -1).color(id, ClipColor.PURPLE)
+            val reordered = second.move(id, -1).color(id, ClipColor.RED)
             ClipboardStore(context).save(reordered)
             val reopenedOrder = ClipboardStore(context).load().items
             assertEquals(listOf(id, secondId), reopenedOrder.map { it.id })
-            assertEquals(listOf(ClipColor.PURPLE, ClipColor.NONE), reopenedOrder.map { it.color })
+            assertEquals(listOf(ClipColor.RED, ClipColor.PURPLE), reopenedOrder.map { it.color })
             assertEquals(listOf(text, "GC synthetic second sample"), reopenedOrder.map { it.text })
             assertEquals("Synthetic title", reopenedOrder.first().title)
             println("QA checkpoint: encrypted migration, fresh IV, tamper denial, scoped pack recovery and durable order/color")

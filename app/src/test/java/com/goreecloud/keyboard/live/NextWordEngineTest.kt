@@ -37,7 +37,7 @@ class NextWordEngineTest {
     }
 
     @Test fun aDamagedListIsRefused() {
-        listOf("b\tx\na\ty\n", "a\tx\na\ty\n", "a\n", "a\t\n", "a\tb c d e\n", "A\tb\n", "a b c\td\n", "a\tb", "# only\n", "a\t<b>\n").forEach {
+        listOf("b\tx\na\ty\n", "a\tx\na\ty\n", "a\n", "a\t\n", "a\t" + "b ".repeat(32) + "b\n", "a\tb_c_d_e\n", "a\t_b\n", "^ a\tb\n", "A\tb\n", "a b c\td\n", "a\tb", "# only\n", "a\t<b>\n").forEach {
             assertThrows(it, IllegalArgumentException::class.java) { NextWordList.read(it.byteInputStream()) }
         }
     }
@@ -48,12 +48,22 @@ class NextWordEngineTest {
             assertTrue(text, word in NextWordEngine.predict(shipped, text))
         }
         listOf("women are ", "men are ", "girls are ", "muslims ", "black women ", "americans are ").forEach {
-            assertTrue(it, NextWordEngine.predict(shipped, it).size <= 3 && shipped.after(it.trim()).isEmpty())
+            assertTrue(it, shipped.after(it.trim()).isEmpty())
         }
         val offered = File("src/main/assets/${NextWordList.ASSET}").readLines().filter { !it.startsWith("#") }
             .flatMap { it.substringAfter('\t').lowercase().split(' ') }.toSet()
         val unwelcome = listOf("kill", "die", "suicide", "dead", "murder", "rape", "sex", "hate", "drunk", "gun", "stupid", "ugly", "fat", "tom", "mary")
         assertEquals(emptyList<String>(), unwelcome.filter { it in offered })
+    }
+
+    @Test fun phrasesAndSentenceStartsAreOffered() {
+        val list = list("^\tI the how", "as soon\tas be as_possible", "soon\tas")
+        assertEquals(listOf("as", "be", "as possible"), NextWordEngine.predict(list, "as soon "))
+        assertEquals(listOf("I", "The", "How"), NextWordEngine.predict(list, "I am here. "))
+        assertTrue("an empty box keeps its tools", NextWordEngine.predict(list, "  ").isEmpty())
+        assertTrue("a phrase helps no single swipe", "as_possible" !in NextWordEngine.fits(list, "as soon ").keys)
+        assertEquals(listOf("as", "be"), NextWordEngine.fits(list, "as soon ").entries.sortedByDescending { it.value }.map { it.key })
+        assertTrue("as possible" in NextWordEngine.predict(shipped, "Call me as soon "))
     }
 
     @Test fun aLookupIsFast() {

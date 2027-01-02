@@ -12,11 +12,15 @@ internal enum class Casing {
 
     fun apply(word: String): String = when (this) {
         AS_LISTED -> word
-        CAPITAL -> word.replaceFirstChar { it.uppercaseChar() }
+        // "iPhone" and "GoreeCloud" are already written the way they should be.
+        CAPITAL -> if (mixed(word)) word else word.replaceFirstChar { it.uppercaseChar() }
         UPPER -> word.uppercase(Locale.ROOT)
     }
 
     companion object {
+        /** A capital after the first letter, in a word that is not all capitals. */
+        fun mixed(word: String): Boolean = word.drop(1).any { it.isUpperCase() } && word.any { it.isLowerCase() }
+
         fun of(word: String): Casing = when {
             word.count { it.isLetter() } > 1 && word == word.uppercase(Locale.ROOT) -> UPPER
             word.firstOrNull()?.isUpperCase() == true -> CAPITAL
@@ -29,11 +33,14 @@ internal enum class Casing {
  * Finishes and corrects single English words from the bundled list and the person's own saved words.
  * Offline: it learns nothing, and only remembers the answer for the last word. Used from one thread.
  */
-internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySet()) {
+internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySet(),
+    private val finishWeight: Double = FINISH_WEIGHT, private val fixWeight: Double = FIX_WEIGHT) {
     private class Entry(val word: String, val lower: String, val frequency: Int)
 
     private val sorted: List<Entry>
     private val byLower: Map<String, Entry>
+    /** Words that are written in more than one way, such as "hope" and "Hope". */
+    private val forms = HashMap<String, MutableList<String>>()
     private val contractions = HashMap<String, String>()
     private val byShape = HashMap<Int, MutableList<Entry>>()
     private val keys = SwipeLayout.qwerty().centers
@@ -42,7 +49,12 @@ internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySe
         val all = LinkedHashMap<String, Entry>(lexicon.words.size * 2)
         lexicon.words.forEach { item ->
             val lower = item.word.lowercase(Locale.ROOT)
-            all[lower] = Entry(item.word, lower, item.frequency)
+            val first = all[lower]
+            if (first == null) all[lower] = Entry(item.word, lower, item.frequency)
+            else {
+                forms.getOrPut(lower) { mutableListOf(first.word) }.add(item.word)
+                if (item.word == lower) all[lower] = Entry(lower, lower, maxOf(first.frequency, item.frequency))
+            }
         }
         personal.forEach { word ->
             val lower = word.lowercase(Locale.ROOT)
@@ -65,38 +77,47 @@ internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySe
     fun known(word: String): Boolean = word.lowercase(Locale.ROOT) in byLower
 
     /** The word to write in place of [typed] when the person moves on, or null to leave it alone. */
-    fun fix(typed: String, sentenceStart: Boolean = false): String? {
+    fun fix(typed: String, sentenceStart: Boolean = false, fits: Map<String, Double> = emptyMap()): String? {
         if (!WORD.matches(typed)) return null
         val lower = typed.lowercase(Locale.ROOT)
         val casing = Casing.of(typed)
         if (casing == Casing.UPPER) return null
         contractions[lower]?.let { return casing.apply(it).takeIf { word -> word != typed } }
         val own = byLower[lower]
-        // "english" becomes "English". A capital that the person typed is never taken away.
-        if (own != null) return own.word.takeIf { casing == Casing.AS_LISTED && it != typed && it[0].isUpperCase() }
+        if (own != null) {
+            // Only the person knows which of two ways is meant. The other one is offered, not written.
+            if (lower in forms || own.word == typed) return null
+            // "english" becomes "English" and "Iphone" becomes "iPhone". A capital that the person typed is never just taken away.
+            return own.word.takeIf { if (casing == Casing.AS_LISTED) it.any(Char::isUpperCase) else Casing.mixed(it) }
+        }
         // An unknown word with a capital inside a sentence is probably a name.
         if (casing == Casing.CAPITAL && !sentenceStart) return null
         if (lower.length < MIN_FIX) return null
-        val best = corrections(lower).firstOrNull() ?: return null
+        val best = corrections(lower, fits).firstOrNull() ?: return null
         return if (best.frequency >= FIX_FREQUENCY) casing.apply(best.word) else null
     }
 
     /** Other words to offer for [typed], best first. The typed word itself is never repeated. */
-    fun suggest(typed: String, limit: Int = 2): List<String> {
+    fun suggest(typed: String, limit: Int = 2, fits: Map<String, Double> = emptyMap()): List<String> {
         if (!WORD.matches(typed)) return emptyList()
         val lower = typed.lowercase(Locale.ROOT)
         val casing = Casing.of(typed)
-        val near = if (lower.length >= 2 && lower !in byLower) corrections(lower) else emptyList()
+        // A rare word may be a slip for an everyday one. It is never replaced, but the everyday word is offered.
+        val known = byLower[lower]
+        val near = if (lower.length >= 2 && (known == null || known.frequency < RARE)) corrections(lower, fits).filter { it !== known } else emptyList()
         // Finishing the word comes first, then the most likely correction, and so on in turn.
-        val longer = completions(lower)
+        val longer = completions(lower, fits)
         val found = (0 until maxOf(longer.size, near.size)).flatMap { listOfNotNull(longer.getOrNull(it), near.getOrNull(it)) }
-        return found.map { casing.apply(it.word) }
+        // Another way to write this very word comes first.
+        val same = forms[lower].orEmpty().filter { it != typed && it.lowercase(Locale.ROOT) == lower && (casing == Casing.AS_LISTED || it != lower) }
+        return (same + found.map { casing.apply(it.word) })
             .filter { it != typed }.distinct().take(limit)
     }
 
-    private fun rank(entry: Entry, typed: String) = entry.frequency - LENGTH_COST * (entry.lower.length - typed.length)
+    private fun rank(entry: Entry, typed: String, fits: Map<String, Double>) =
+        entry.frequency - LENGTH_COST * (entry.lower.length - typed.length) + if (fits.isEmpty()) 0.0 else finishWeight * (fits[entry.lower] ?: 0.0)
 
-    private fun completions(lower: String): List<Entry> {
+    private fun completions(lower: String, fits: Map<String, Double>): List<Entry> {
         var low = 0
         var high = sorted.size
         while (low < high) {
@@ -108,7 +129,7 @@ internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySe
         while (index < sorted.size && sorted[index].lower.startsWith(lower)) {
             val entry = sorted[index++]
             if (entry.lower == lower) continue
-            val at = best.indexOfFirst { rank(entry, lower) > rank(it, lower) }
+            val at = best.indexOfFirst { rank(entry, lower, fits) > rank(it, lower, fits) }
             if (at >= 0) best.add(at, entry) else if (best.size < MAX_FOUND) best.add(entry)
             if (best.size > MAX_FOUND) best.removeAt(best.lastIndex)
         }
@@ -119,15 +140,16 @@ internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySe
     fun forget() { lastWord = ""; lastFound = emptyList() }
 
     private var lastWord = ""
-    private var lastFound: List<Entry> = emptyList()
+    private var lastFound: List<Pair<Entry, Double>> = emptyList()
 
     /** The row above the keys and the fix ask about the same word, so the last answer is kept until the next word. */
-    private fun corrections(lower: String): List<Entry> {
+    private fun corrections(lower: String, fits: Map<String, Double>): List<Entry> {
         if (lower != lastWord) { lastFound = findCorrections(lower); lastWord = lower }
-        return lastFound
+        if (fits.isEmpty()) return lastFound.map { it.first }
+        return lastFound.sortedByDescending { it.second + fixWeight * (fits[it.first.lower] ?: 0.0) }.map { it.first }
     }
 
-    private fun findCorrections(lower: String): List<Entry> {
+    private fun findCorrections(lower: String): List<Pair<Entry, Double>> {
         val limit = if (lower.length > 5) LONG_COST else SHORT_COST
         // The first letter is right, a neighbouring key, or swapped with the second.
         val home = keys[lower[0]] ?: return emptyList()
@@ -148,7 +170,7 @@ internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySe
                 }
             }
         }
-        return found.sortedByDescending { it.second }.take(MAX_FOUND).map { it.first }
+        return found.sortedByDescending { it.second }.take(MAX_FOUND)
     }
 
     /** Edit distance in which hitting a neighbouring key and swapping two letters cost less. */
@@ -203,7 +225,12 @@ internal class WordHelper(lexicon: SwipeLexicon, personal: Set<String> = emptySe
         private const val MIN_FIX = 3
         private const val FIX_FREQUENCY = 90
         private const val MAX_FOUND = 6
+        /** Below this, a word is not among the 50,000 most common. */
+        private const val RARE = 65
         private const val LENGTH_COST = 6
+        /** Both chosen by measuring words inside sentences that were kept apart. See docs/SWIPE_TYPING.md. */
+        const val FINISH_WEIGHT = 120.0
+        const val FIX_WEIGHT = 60.0
         private const val SHORT_COST = 1.05
         private const val LONG_COST = 1.7
         private const val COST_WEIGHT = 60.0
