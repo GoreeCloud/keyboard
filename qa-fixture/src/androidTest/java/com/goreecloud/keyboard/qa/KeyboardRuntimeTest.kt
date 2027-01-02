@@ -469,6 +469,13 @@ class KeyboardRuntimeTest {
 
     private fun appButton(label: String) {
         appLocate(label)
+        // A control at the very bottom lies under the system's own gesture strip. A person scrolls it into reach first.
+        repeat(2) {
+            val window = appWindow()
+            val bounds = window?.let { match(it.root, product, label) }?.let { node -> Rect().also { node.getBoundsInScreen(it) } }
+            val strip = (48 * instrumentation.targetContext.resources.displayMetrics.density).toInt()
+            if (window != null && bounds != null && bounds.bottom > window.bounds.bottom - strip) appScroll(true)
+        }
         var previous: Rect? = null
         var target: Rect? = null
         await("stable focused product control: $label") {
