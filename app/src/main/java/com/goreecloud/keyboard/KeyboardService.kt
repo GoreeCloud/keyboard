@@ -307,42 +307,13 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         override fun deleteWords(count: Int) { if (editable) { typing.deleteWords(count); settle() } }
         override fun endDeleteWords() = typing.endDeleteWords()
         override fun choose(index: Int, generation: Long, expected: com.goreecloud.keyboard.live.Strip) {
-            if (editable && valid(generation) && screen.panel == Panel.NONE && !screen.toolsOpen) { typing.choose(index, expected); settle() }
-        }
-
-        override fun toggleTools(generation: Long) {
-            if (!valid(generation) || session.policy.privateField || session.policy.layout != Layout.TEXT ||
-                screen.panel != Panel.NONE) return
-            screen = screen.copy(toolsOpen = !screen.toolsOpen)
-        }
-
-        override fun dictionary(generation: Long) {
-            if (!valid(generation) || session.policy.privateField || session.policy.layout != Layout.TEXT) return
-            startActivity(Intent(this@KeyboardService, MainActivity::class.java)
-                .putExtra("page", "words").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-
-        override fun editAction(generation: Long, action: EditorTool) {
-            if (!valid(generation) || !editable || session.policy.privateField ||
-                session.policy.layout != Layout.TEXT || !screen.toolsOpen || screen.panel != Panel.NONE) return
-            val connection = currentInputConnection ?: return
-            when (action) {
-                EditorTool.LEFT -> if (!selected) typing.moveCursor(-1)
-                EditorTool.RIGHT -> if (!selected) typing.moveCursor(1)
-                EditorTool.SELECT_ALL -> connection.performContextMenuAction(android.R.id.selectAll)
-                EditorTool.COPY -> if (selected) connection.performContextMenuAction(android.R.id.copy)
-                EditorTool.CUT -> if (selected) connection.performContextMenuAction(android.R.id.cut)
-                EditorTool.PASTE -> connection.performContextMenuAction(android.R.id.paste)
-                EditorTool.UNDO -> if (!selected) typing.undo()
-            }
-            typing.edited()
-            settle()
+            if (editable && valid(generation) && screen.panel == Panel.NONE) { typing.choose(index, expected); settle() }
         }
 
         override fun panel(panel: Panel) {
             if (!session.active || session.policy.privateField && panel != Panel.NONE) return
             secure(panel == Panel.SAVED)
-            screen = screen.copy(panel = panel, query = "", saved = SavedState.Loading, toolsOpen = false)
+            screen = screen.copy(panel = panel, query = "", saved = SavedState.Loading)
             when (panel) {
                 Panel.EMOJI, Panel.EMOJI_SEARCH -> {
                     if (screen.recent.isEmpty()) screen = screen.copy(recent = RecentEmoji.decode(recentStore.getString("recent", null)))

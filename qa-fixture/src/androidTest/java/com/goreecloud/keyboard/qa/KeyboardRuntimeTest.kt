@@ -294,16 +294,8 @@ class KeyboardRuntimeTest {
         key("Grammar suggestion: I am")
         textEquals(editor, name, "I am ")
         typePhrase("see you ")
-        visible("Show toolbar")
-        key("Show toolbar")
-        visible("Dictionary")
-        key("Select all")
-        await("toolbar selects the full synthetic phrase") { onMain {
-            editor.fields.getValue(name).let { it.selectionStart == 0 && it.selectionEnd == it.length() }
-        } }
-        key("Back to suggestions")
         onMain { editor.fields.getValue(name).setText("") }
-        println("QA checkpoint: swiped words, undo, fix, emoji panel, next word, grammar and toolbar")
+        println("QA checkpoint: swiped words, undo, fix, emoji panel, next word and grammar")
     }
     private fun visible(label: String) = await("keyboard label: $label") { find(product, label) != null }
     private fun <T> onMain(block: () -> T): T {
