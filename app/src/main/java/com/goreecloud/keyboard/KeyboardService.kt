@@ -154,7 +154,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             info.initialSelStart != info.initialSelEnd
         autoShift = false
         val policy = EditorPolicy.from(inputType, info?.imeOptions ?: 0,
-            info?.actionId ?: 0, !info?.actionLabel.isNullOrEmpty())
+            info?.actionId ?: 0, !info?.actionLabel.isNullOrEmpty(), info?.privateImeOptions)
         val analyticsAllowed = info != null && policy.allowsUsageAnalytics(inputType)
         diagnosticAllowed = ModeDiagnostics.allowed(info) && !policy.privateField
         secure(false)
@@ -331,6 +331,13 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             recentStore.edit().putString("recent", RecentEmoji.encode(recent)).apply()
             screen = screen.copy(recent = recent)
             settle()
+        }
+
+        // The focused editor explicitly opted in: ask it to paste. We never read,
+        // display, store, or send clipboard content from a private editor.
+        override fun pasteCurrent(generation: Long) {
+            if (!editable || !valid(generation) || !session.policy.explicitPaste) return
+            currentInputConnection?.performContextMenuAction(android.R.id.paste)
         }
 
         override fun paste(clip: PanelClip) { if (editable) { typing.character(clip.text); settle() } }

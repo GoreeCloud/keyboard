@@ -21,6 +21,16 @@ class EditorPolicyTest {
         assertTrue(EditorPolicy.from(T.TYPE_CLASS_TEXT, E.IME_FLAG_NO_PERSONALIZED_LEARNING).privateField)
         assertFalse(EditorPolicy.from(T.TYPE_CLASS_TEXT, 0).privateField)
     }
+    @Test fun explicitPasteKeepsPrivacyAndRequiresEditorOptIn() {
+        val token = "com.goreecloud.keyboard.EXPLICIT_PASTE_V1"
+        val privateText = T.TYPE_CLASS_TEXT or T.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        val p = EditorPolicy.from(privateText, E.IME_FLAG_NO_PERSONALIZED_LEARNING, privateImeOptions = token)
+        assertTrue(p.privateField); assertTrue(p.explicitPaste); assertFalse(p.allowsUsageAnalytics(privateText))
+        assertFalse(EditorPolicy.from(privateText, E.IME_FLAG_NO_PERSONALIZED_LEARNING).explicitPaste)
+        assertFalse(EditorPolicy.from(privateText, 0, privateImeOptions = token).explicitPaste)
+        assertFalse(EditorPolicy.from(T.TYPE_CLASS_NUMBER, E.IME_FLAG_NO_PERSONALIZED_LEARNING, privateImeOptions = token).explicitPaste)
+        assertFalse(EditorPolicy.from(privateText, E.IME_FLAG_NO_PERSONALIZED_LEARNING, privateImeOptions = token + "OTHER").explicitPaste)
+    }
     @Test fun unknownEditorFailsClosed() {
         val p = EditorPolicy.from(T.TYPE_NULL, 0)
         assertTrue(p.privateField); assertEquals(Layout.UNSUPPORTED, p.layout)

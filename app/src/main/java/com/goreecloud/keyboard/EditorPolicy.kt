@@ -12,13 +12,14 @@ internal data class EditorPolicy(
     val actionLabel: String,
     val decimal: Boolean = false,
     val signed: Boolean = false,
+    val explicitPaste: Boolean = false,
 ) {
     // Only ordinary text is eligible; exclude unknown, private and specialized editors.
     fun allowsUsageAnalytics(inputType: Int): Boolean = layout == Layout.TEXT && !privateField &&
         (inputType and InputType.TYPE_MASK_VARIATION) == InputType.TYPE_TEXT_VARIATION_NORMAL
 
     companion object {
-        fun from(type: Int, options: Int, customActionId: Int = 0, hasCustomLabel: Boolean = false): EditorPolicy {
+        fun from(type: Int, options: Int, customActionId: Int = 0, hasCustomLabel: Boolean = false, privateImeOptions: String? = null): EditorPolicy {
             val cls = type and InputType.TYPE_MASK_CLASS
             val variation = type and InputType.TYPE_MASK_VARIATION
             val layout = when (cls) {
@@ -55,7 +56,10 @@ internal data class EditorPolicy(
             }
             return EditorPolicy(layout, privateField, action, label,
                 cls == InputType.TYPE_CLASS_NUMBER && type and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0,
-                cls == InputType.TYPE_CLASS_NUMBER && type and InputType.TYPE_NUMBER_FLAG_SIGNED != 0)
+                cls == InputType.TYPE_CLASS_NUMBER && type and InputType.TYPE_NUMBER_FLAG_SIGNED != 0,
+                privateField && layout == Layout.TEXT &&
+                    options and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0 &&
+                    privateImeOptions == "com.goreecloud.keyboard.EXPLICIT_PASTE_V1")
         }
     }
 }
