@@ -617,7 +617,7 @@ internal fun actionGlyph(label: String): Glyph = when (label) {
             val touch = remember { MutableInteractionSource() }
             val main = index == middle
             val phrase = chip?.text?.trim()?.indexOf(' ') ?: -1
-            Box(Modifier.weight(if (phrase > 0) 1.7f else if (main) 1.2f else 1f).height(44.dp)
+            Box(Modifier.weight(if (phrase > 0) 1.7f else if ((chip?.text?.length ?: 0) > 8) 1.5f else if (main) 1.2f else 1f).height(44.dp)
                 .then(if (chip == null) Modifier else Modifier.clickable(touch, null, role = Role.Button) { handler.choose(index, generation, strip) }
                     .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(index, generation, strip); true } }),
                 contentAlignment = Alignment.Center) {

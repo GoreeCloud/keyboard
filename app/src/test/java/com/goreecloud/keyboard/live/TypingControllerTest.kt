@@ -281,11 +281,11 @@ class TypingControllerTest {
         val editor = FakeEditor("see you")
         val typing = controller(editor, everything.copy(predict = true))
         typing.space(1000)
-        assertEquals(listOf("soon", "tomorrow", "later"), typing.strip.chips.map { it?.text })
+        assertEquals("the most likely word is in the middle", listOf("tomorrow", "soon", "later"), typing.strip.chips.map { it?.text })
         val shown = typing.strip
-        assertTrue(typing.choose(0, shown))
+        assertTrue(typing.choose(1, shown))
         assertEquals("see you soon ", editor.text)
-        assertFalse(typing.choose(0, shown))
+        assertFalse(typing.choose(1, shown))
         assertEquals("see you soon ", editor.text)
     }
 
@@ -430,7 +430,7 @@ class TypingControllerTest {
         assertEquals("zorbix", patterns.next("help", "the").first())
         typing.start(everything.copy(predict = true, learn = true))
         typing.type("help the ")
-        assertEquals("what this person writes here comes first", "zorbix", typing.strip.chips.first()?.text)
+        assertEquals("what this person writes here comes first", "zorbix", typing.nextWordPreview().first())
     }
 
     @Test fun aCapitalAloneDoesNotHideTheNextWords() {

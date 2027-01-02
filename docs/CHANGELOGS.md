@@ -1,5 +1,8 @@
 # Changelogs
 
+## 2027-01-02 — the best word in the middle (development candidate, 0.3.2-dev, version code 8)
+- The most likely next word stands in the lit place in the middle. Long suggestions get more room.
+
 ## 2027-01-02 — the bundled lists reach the phone (development candidate, 0.3.1-dev, version code 7)
 - **Fixed:** hyphenated words, well-known names, misspellings and the GoreeCloud Dictionary were missing on phones in 0.3.0-dev. Android's packaging unpacks files that end in `.gz` and drops the ending, so the app did not find its list. Unit tests read the file directly and could not see this; the runtime test now types "uptodate". A missing list is also noted in the system log.
 - When only a capital was added, as in "I", the next words are shown in place of the fix. Delete still takes it back.

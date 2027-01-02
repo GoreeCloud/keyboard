@@ -435,7 +435,8 @@ internal class TypingController(private val editor: () -> EditorPort?) {
         val typed = wordAtEnd(before)
         if (typed.isEmpty()) {
             val grammar = grammarPreview()
-            val predictions = nextWordPreview().map { Chip(it, ChipKind.NEXT) }
+            // The middle one is lit, so the most likely word belongs there. Beside a grammar fix, the order stays.
+            val predictions = nextWordPreview().map { Chip(it, ChipKind.NEXT) }.let { if (grammar == null && it.size > 1) listOf(it[1], it[0]) + it.drop(2) else it }
             return (listOfNotNull(grammar?.let { Chip(it.replacement, ChipKind.GRAMMAR, it.original) })
                 + predictions).take(3)
         }
