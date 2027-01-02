@@ -34,11 +34,11 @@ class TypingControllerTest {
 
     private val lexicon = SwipeLexicon(listOf("the" to 222, "I" to 196, "to" to 190, "don't" to 185, "at" to 180, "too" to 170, "hello" to 150,
         "help" to 149, "English" to 144, "dinner" to 120, "tomorrow" to 120, "tom" to 100).map { SwipeWord(it.first, it.second) })
-    private val next = NextWordList.read(NEXT.byteInputStream())
+    private val language = Language(tinyModel(*NEXT))
     private val everything = TypingRules(swipe = true, suggest = true, fix = true, prose = true, readsNearby = true)
 
     private fun controller(editor: FakeEditor, rules: TypingRules = everything) = TypingController { editor }.apply {
-        words = WordHelper(lexicon); nextWords = next; decoder = SwipeDecoder(lexicon, SwipeLayout.qwerty()); start(rules)
+        words = WordHelper(lexicon, language = language); decoder = SwipeDecoder(lexicon, SwipeLayout.qwerty()); start(rules)
     }
     private fun path(word: String): List<SwipePoint> {
         val centers = SwipeLayout.qwerty().centers
@@ -281,11 +281,11 @@ class TypingControllerTest {
         val editor = FakeEditor("see you")
         val typing = controller(editor, everything.copy(predict = true))
         typing.space(1000)
-        assertEquals(listOf("soon", "tomorrow", "later"), typing.strip.chips.map { it?.text })
+        assertEquals("the most likely word is in the middle", listOf("tomorrow", "soon", "later"), typing.strip.chips.map { it?.text })
         val shown = typing.strip
-        assertTrue(typing.choose(0, shown))
+        assertTrue(typing.choose(1, shown))
         assertEquals("see you soon ", editor.text)
-        assertFalse(typing.choose(0, shown))
+        assertFalse(typing.choose(1, shown))
         assertEquals("see you soon ", editor.text)
     }
 
@@ -416,6 +416,86 @@ class TypingControllerTest {
         assertEquals("a private field is never read", 0, private.reads)
     }
 
+    private fun learner(editor: FakeEditor, patterns: Patterns, rules: TypingRules = everything.copy(predict = true, learn = true)) = controller(editor, rules).apply {
+        words = WordHelper(lexicon, language = Language(tinyModel(*NEXT), patterns = patterns)); start(rules)
+    }
+
+    @Test fun finishedWordsAreCountedWhenTheNextOneComes() {
+        val patterns = Patterns()
+        val editor = FakeEditor()
+        val typing = learner(editor, patterns)
+        repeat(3) { typing.type("help the zorbix. ") }
+        typing.start(TypingRules())
+        assertEquals(listOf("zorbix"), patterns.ownWords())
+        assertEquals("zorbix", patterns.next("help", "the").first())
+        typing.start(everything.copy(predict = true, learn = true))
+        typing.type("help the ")
+        assertEquals("what this person writes here comes first", "zorbix", typing.nextWordPreview().first())
+    }
+
+    @Test fun aCapitalAloneDoesNotHideTheNextWords() {
+        val editor = FakeEditor()
+        val typing = TypingController { editor }.apply { words = WordHelper(lexicon, language = Language(tinyModel("^ i\tam", "i\tam"))); start(everything.copy(predict = true)) }
+        typing.type("i ")
+        assertEquals("I ", editor.text)
+        assertEquals(listOf("am"), typing.strip.chips.map { it?.text })
+        assertTrue(typing.choose(0))
+        assertEquals("I am ", editor.text)
+        val other = FakeEditor()
+        controller(other).apply { type("i "); assertTrue(undo()) }
+        assertEquals("i ", other.text)
+    }
+
+    @Test fun nothingIsCountedWhereItIsNotAllowed() {
+        val patterns = Patterns()
+        listOf(TypingRules(), everything.copy(predict = true), everything.copy(prose = false)).forEach { rules ->
+            val typing = learner(FakeEditor(), patterns, rules)
+            typing.type("help the zorbix. see you ")
+            typing.swipe(path("hello"), Casing.AS_LISTED)
+            typing.start(TypingRules())
+            assertTrue(patterns.isEmpty)
+        }
+    }
+
+    @Test fun whatIsTakenBackIsNotCountedAndNotFixedAgain() {
+        val patterns = Patterns()
+        val editor = FakeEditor()
+        val typing = learner(editor, patterns)
+        typing.swipe(path("hello"), Casing.AS_LISTED)
+        assertTrue(typing.undo())
+        typing.start(everything.copy(predict = true, learn = true))
+        assertTrue("an undone swipe leaves nothing", patterns.isEmpty)
+        typing.type("teh ")
+        assertEquals("the ", editor.text)
+        assertTrue(typing.undo())
+        typing.type("teh ")
+        assertEquals("the person meant it", "teh teh ", editor.text)
+        typing.type("at ")
+        assertTrue(patterns.knows("teh"))
+        val quiet = FakeEditor()
+        controller(quiet).apply { type("teh "); undo(); type("teh ") }
+        assertEquals("also without learning, until the keyboard ends", "teh teh ", quiet.text)
+    }
+
+    @Test fun joinedWordsAndHyphensWorkInTheEditor() {
+        val list = SwipeLexicon(listOf("the" to 222, "to" to 190, "open" to 160, "source" to 150, "detect" to 115, "open-source" to 100).map { SwipeWord(it.first, it.second) })
+        val editor = FakeEditor("I want ")
+        val typing = TypingController { editor }.apply { words = WordHelper(list); start(everything) }
+        typing.type("todetect ")
+        assertEquals("I want to detect ", editor.text)
+        assertTrue(typing.undo())
+        assertEquals("I want todetect ", editor.text)
+        editor.text = "it is open source"; editor.cursor = editor.text.length
+        typing.edited()
+        val join = typing.strip.chips.indexOfFirst { it?.kind == ChipKind.JOIN }
+        assertEquals("open-source", typing.strip.chips[join]?.text)
+        assertTrue(typing.choose(join))
+        assertEquals("it is open-source ", editor.text)
+        typing.type("open-s")
+        assertTrue(typing.choose(typing.strip.chips.indexOfFirst { it?.text == "open-source" }))
+        assertEquals("it is open-source open-source ", editor.text)
+    }
+
     @Test fun nothingHappensWithoutAnEditor() {
         val typing = TypingController { null }.apply { start(everything) }
         assertFalse(typing.character("a")); assertFalse(typing.space(0)); assertFalse(typing.undo()); assertFalse(typing.choose(0))
@@ -429,7 +509,7 @@ class TypingControllerTest {
     }
 
     private companion object {
-        const val NEXT = "good\tmorning night luck\nhow are\tyou things\ni am\tgoing ready sorry\nlet me\tknow check see\n" +
-            "see\tyou the if\nsee you\tsoon tomorrow later\nthank you\tfor so again\n"
+        val NEXT = arrayOf("good\tmorning night luck", "how are\tyou things", "i am\tgoing ready sorry", "let me\tknow check see",
+            "see\tyou the if", "see you\tsoon tomorrow later", "thank you\tfor so again")
     }
 }

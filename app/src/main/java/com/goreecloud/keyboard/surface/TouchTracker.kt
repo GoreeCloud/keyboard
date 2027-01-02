@@ -11,6 +11,8 @@ import kotlin.math.roundToInt
 
 internal interface TouchActions {
     fun tap(key: KeyBox)
+    /** A letter, and where the finger came down. */
+    fun letter(key: KeyBox, x: Float, y: Float) = tap(key)
     fun capsLock()
     fun alternate(text: String)
     fun swipe(path: List<SwipePoint>)
@@ -157,6 +159,7 @@ internal class TouchTracker(private val actions: TouchActions) {
         val key = start ?: return
         val finished = mode
         val choice = held
+        val x = startX; val y = startY
         val path = if (finished == Mode.SWIPE) points.toList() else emptyList()
         finish()
         when (finished) {
@@ -172,7 +175,7 @@ internal class TouchTracker(private val actions: TouchActions) {
                     }
                 } else {
                     lastShiftTap = null
-                    actions.tap(key)
+                    if (key.kind == KeyKind.LETTER) actions.letter(key, x, y) else actions.tap(key)
                 }
             }
             Mode.HELD -> choice?.let { actions.alternate(it.choices[it.index]) }

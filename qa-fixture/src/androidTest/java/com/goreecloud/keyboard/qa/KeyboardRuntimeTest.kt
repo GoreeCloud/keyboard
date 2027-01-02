@@ -272,7 +272,7 @@ class KeyboardRuntimeTest {
         // Setting text in the external editor can restart the IME, clearing its
         // transient strip. Predictions and grammar are driven by the real key
         // press, not by a synthetic replacement of the editor's contents.
-        fun typePhrase(phrase: String) {
+        fun typePhrase(phrase: String, written: String = phrase) {
             onMain { editor.fields.getValue(name).setText("") }
             textEquals(editor, name, "")
             visible("q")
@@ -283,8 +283,11 @@ class KeyboardRuntimeTest {
                     else -> key(letter.toString())
                 }
             }
-            textEquals(editor, name, phrase)
+            textEquals(editor, name, written)
         }
+        // These need the bundled lists, as they are packed into the app.
+        typePhrase("we need todetect ", "we need to detect ")
+        typePhrase("it is uptodate ", "it is up-to-date ")
         typePhrase("see you ")
         visible("Next word: soon")
         // The approved switch leads to the tools and back. Neither hides the other for good.
@@ -300,12 +303,13 @@ class KeyboardRuntimeTest {
         key(".")
         textEquals(editor, name, "see you soon.")
         // A slip before punctuation is fixed, and Delete brings it back.
-        typePhrase("teh")
+        // Another slip than above: one that was taken back is not fixed again.
+        typePhrase("hte")
         key("Numbers and symbols")
         key(",")
         textEquals(editor, name, "the,")
         key("Delete")
-        textEquals(editor, name, "teh,")
+        textEquals(editor, name, "hte,")
         key("Letters")
         typePhrase("I is ")
         visible("Grammar suggestion: I am")

@@ -1,0 +1,469 @@
+# A line that stands here several times counts several times. Everyday messages, written by GoreeCloud. They teach the model how people write to each other, because its source is more like a school book.
+# No real message is in here.
+on my way
+I am on my way home
+I'm on my way
+I'll be there in a few minutes
+I'll be there in ten minutes
+be there soon
+running late sorry
+I'm running a little late
+see you soon
+see you tomorrow
+see you later
+see you tonight
+talk to you later
+talk to you soon
+let me know
+let me know if you need anything
+let me know when you get there
+let me know what you think
+let me check and get back to you
+thank you so much
+thanks for letting me know
+thanks for your help
+thank you for everything
+thanks again
+you're welcome
+no problem
+no worries
+sounds good
+sounds good to me
+sounds like a plan
+that works for me
+love you
+love you too
+love you so much
+I love you
+I miss you
+miss you too
+good morning
+good morning everyone
+good night
+have a great day
+have a good day
+have a good night
+have a great weekend
+have a safe trip
+have fun
+hope you feel better soon
+hope you have a great day
+happy birthday
+happy new year
+happy holidays
+happy anniversary
+happy Thanksgiving
+merry Christmas
+congratulations on the new job
+congratulations
+what are you doing
+what are you doing tonight
+what are you up to
+what time are you coming
+what time does it start
+what time should I be there
+what do you think
+what do you want for dinner
+what do you want to do
+what's for dinner
+what's going on
+what's up
+where are you
+where are you at
+how are you
+how are you doing
+how are you feeling today
+how was your day
+how was school
+how did it go
+how long will it take
+how much does it cost
+how much is it
+are you home
+are you okay
+are you ready
+are you coming
+are you still coming
+are you busy
+are you free tomorrow
+are you free this weekend
+are we still on for tonight
+can you call me
+can you call me when you get a chance
+can you pick up some milk
+can you pick me up
+can you pick up the kids
+can you help me with something
+can you send me the address
+can you send me a picture
+can I call you back
+can we talk later
+could you please send me
+do you want to come over
+do you want to go to the store
+do you want to get lunch
+do you need anything from the store
+do you need help
+did you get my message
+did you eat
+did you see that
+I got it
+I got your message
+I just got home
+I just left
+I just got here
+I just wanted to say
+I just wanted to let you know
+I'm at work
+I'm at the store
+I'm at home
+I'm here
+I'm so sorry
+I'm sorry to hear that
+I'm so proud of you
+I'm so excited
+I'm so tired
+I'm not sure
+I'm good
+I'm fine
+I'm almost there
+I'm outside
+I'm looking forward to it
+I can't wait
+I can't wait to see you
+I don't know
+I don't think so
+I think so
+I have a question
+I have to go
+I have to work tomorrow
+I need to go to the store
+I need to talk to you
+I need your help
+I will let you know
+I will call you later
+I will be home late
+I want to go
+I was going to ask you
+I was thinking about you
+I would love to
+I hope you are doing well
+it was nice to meet you
+it was nice seeing you
+it's going to be okay
+it's not working
+it's up to you
+give me a call
+give me a minute
+give me a few minutes
+call me when you can
+call me back
+text me when you get home
+text me when you get there
+drive safe
+be careful
+take care
+take your time
+get some rest
+get well soon
+just a minute
+just let me know
+just in case
+just checking in
+just wondering if
+looking forward to seeing you
+please let me know
+please let me know if you have any questions
+please find attached
+please call me
+thank you for your time
+thank you for your patience
+thank you for your order
+as soon as possible
+as soon as I can
+at the same time
+in the morning
+in the afternoon
+by the way
+of course
+for sure
+maybe next time
+next week
+this weekend
+same here
+me too
+that's great
+that's awesome
+that's fine
+that's a good idea
+that sounds great
+that would be great
+we should get together soon
+we are going to
+we need to talk
+we'll see
+when are you coming home
+when are you coming over
+when do you get off work
+when is your appointment
+who is going
+why not
+yes please
+yes I can
+yes that works
+no thank you
+not yet
+not right now
+not too bad
+okay thanks
+okay sounds good
+okay see you then
+okay I will
+up to date
+you too
+you got this
+you can do it
+you don't have to
+you have to see this
+your appointment is
+the kids are asleep
+the meeting is at
+the game starts at
+to the store
+pick up the kids from school
+pick up dinner on the way home
+what do you want to eat
+what should we do for dinner
+do we need anything
+don't forget to
+don't worry about it
+don't forget your
+turn off the lights
+send me the link
+send me the address
+check your email
+the server is down
+the server is back up
+the update is ready
+the app is not working
+it's not loading
+can you restart it
+try again
+try it now
+see you then
+see you in a bit
+see you in a few minutes
+see you at home
+see you on Monday
+see you this weekend
+talk to you tomorrow
+I'll talk to you later
+give me a call when you can
+call me when you get home
+let me know when you're ready
+let me know if you have any questions
+let me know if that works for you
+I'm on my way home
+I'm on my way to work
+I'm running late
+I'll be home in an hour
+I'll be right back
+I'll be right there
+I'm at work right now
+I'm at the store right now
+I'm in a meeting right now
+I'm driving right now
+I'll call you back later
+sorry I missed your call
+sorry for the late reply
+sorry about that
+sorry to hear that
+no problem at all
+thank you for your help
+thanks for the update
+thanks again for your help
+I really appreciate it
+I appreciate your help
+I love you so much
+I love you too
+I miss you so much
+I miss you too
+can't wait to see you
+have a good day at work
+have a good weekend
+have fun and be safe
+good morning how are you
+good morning how did you sleep
+good luck today
+happy birthday. I hope you have a great day
+congratulations. I'm so proud of you
+that sounds good to me
+that sounds good
+that's a great idea
+that's what I thought
+that makes sense
+that's so funny
+that's not what I meant
+I don't know what to do
+I don't know yet
+I don't think that's a good idea
+I'm not sure yet
+I'm not sure what you mean
+I have no idea
+I was just about to call you
+I was just thinking about you
+I just got off work
+I just woke up
+I just wanted to say hi
+I just wanted to make sure
+I just sent you an email
+I need your help with something
+I need a little more time
+I forgot to tell you
+I forgot my password
+I'm looking forward to seeing you
+what do you want to do today
+what do you think about this
+what are you doing today
+what are you doing this weekend
+what time are you coming home
+what time do you get off work
+what time is the appointment
+what time is dinner
+where are you right now
+where do you want to eat
+where do you want to meet
+when will you be home
+when do you need it by
+how was work today
+how are you doing today
+how are the kids doing
+how is everyone doing
+how do I do that
+do you need anything
+do you want to go out to eat
+do you want to go to the movies
+do you want to watch a movie tonight
+do you have time to talk
+do you have any plans for this weekend
+do you know what time it is
+did you get my email
+did you get home okay
+did you eat yet
+are you ready to go
+are you coming over
+are you at home
+are you busy right now
+can you pick up the kids from school
+can you pick up some milk on the way home
+can you send me the link
+can you please help me with this
+can you do me a favor
+could you please send me the file
+would you like to come with us
+would you like to go with me
+we should go out for dinner
+we need to talk about this
+we are going to the park
+we are going to be late
+we are almost there
+we are out of milk
+we had a great time
+the kids are at school
+the food is ready
+dinner is ready
+dinner is almost ready
+the game starts at seven
+did you see the game last night
+who won the game
+the car needs an oil change
+I have a doctor's appointment tomorrow
+I have to work late tonight
+I have to go now
+I have to get up early tomorrow
+I'm going to bed
+I'm going to take a nap
+I'm going to the gym
+I'm going to the store. Do you need anything
+I'm feeling better today
+I'm not feeling well today
+I hope you feel better
+I hope you have a good day
+I hope everything is okay
+I hope you're having a good day
+please let me know as soon as possible
+please call me as soon as you can
+please be careful
+please don't forget to lock the door
+don't forget to take out the trash
+it's going to rain today
+it was good to see you
+it was nice talking to you
+nice to meet you
+make sure you lock the door
+make sure you eat something
+just checking in on you
+just making sure
+I'll let you know
+I'll let you know when I get there
+I'll take care of it
+I'll see what I can do
+I'll pick you up at six
+I'll send it to you
+I'll send you the details
+I'll think about it
+I'll try again later
+it doesn't work anymore
+it still doesn't work
+it works now
+try it again
+can you check the server
+I need to restart the server
+the new version is up to date
+make sure everything is up to date
+please update the app
+the app keeps crashing
+the app needs a new icon
+the button doesn't work
+the settings page needs to be fixed
+add a button to the toolbar
+I want to be able to change the settings
+I want to be able to choose the color
+I want to be able to use it on my phone
+it should be able to do that by default
+it needs to be open-source and self-hosted
+build it from scratch
+continue where you left off
+continue working on it
+fix the problem and test it again
+test it on my phone
+see you soon
+see you soon
+see you soon
+see you soon
+see you soon
+see you tomorrow
+see you tomorrow
+see you tomorrow
+see you tomorrow
+see you tomorrow
+see you later
+see you later
+see you later
+see you later
+happy birthday
+happy birthday
+happy birthday
+happy birthday
+how are you
+how are you
+on my way
+on my way
+I love you
+I love you
+thank you
+thank you
+sounds good
+sounds good
+good morning
+good morning

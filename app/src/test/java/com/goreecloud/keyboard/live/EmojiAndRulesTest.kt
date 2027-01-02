@@ -46,9 +46,11 @@ class EmojiAndRulesTest {
         assertTrue(mail.swipe); assertFalse(mail.fix || mail.suggest || mail.prose)
         val quiet = rules(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         assertTrue(quiet.prose); assertFalse(quiet.fix || quiet.suggest)
-        val usual = TypingRules(swipe = true, suggest = true, fix = true, prose = true, readsNearby = true, predict = true, grammar = true)
+        val usual = TypingRules(swipe = true, suggest = true, fix = true, prose = true, readsNearby = true, predict = true, grammar = true, learn = true)
         assertEquals(usual, rules(InputType.TYPE_CLASS_TEXT))
         val plain = EditorPolicy.from(InputType.TYPE_CLASS_TEXT, 0)
+        listOf(KeyboardChoices(learn = false), KeyboardChoices(privately = true)).forEach { assertFalse(typingRules(InputType.TYPE_CLASS_TEXT, plain, it).learn) }
+        assertFalse(mail.learn || quiet.learn)
         assertEquals(usual.copy(predict = false), typingRules(InputType.TYPE_CLASS_TEXT, plain, KeyboardChoices(predict = false)))
     }
 
@@ -72,8 +74,8 @@ class EmojiAndRulesTest {
         // Each key press may ask about a new word. This must stay far below the time of one screen frame (16 ms).
         val slips = listOf("becuase", "tomorow", "wierd", "recieve", "definately", "goverment", "seperate", "untill", "sucess", "adress")
         repeat(20) { slips.forEach { helper.fix(it) } }
-        val before = System.nanoTime(); repeat(20) { slips.forEach { helper.fix(it) } }
-        val average = (System.nanoTime() - before) / 1e6 / 200
+        // The middle of many rounds, so that another program on the computer does not decide.
+        val average = (1..41).map { val before = System.nanoTime(); slips.forEach { helper.forget(); helper.fix(it) }; (System.nanoTime() - before) / 1e7 }.sorted()[20]
         println("HELP $average ms for one unknown word")
         assertTrue("$average ms", average < 12)
     }

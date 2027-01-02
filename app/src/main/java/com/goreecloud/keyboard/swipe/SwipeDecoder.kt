@@ -31,7 +31,8 @@ internal class SwipeLayout(val centers: Map<Char, SwipePoint>) {
     }
 }
 
-internal data class SwipeCandidate(val word: String, val score: Double)
+/** [shape] says how well the path fits, [score] also weighs in how common the word is. */
+internal data class SwipeCandidate(val word: String, val score: Double, val shape: Double = score, val frequency: Int = 0)
 
 /**
  * GoreeCloud's own offline decoder for one swiped word.
@@ -43,7 +44,7 @@ internal data class SwipeCandidate(val word: String, val score: Double)
  * The caller must not collect a path at all in a private or number field.
  */
 internal class SwipeDecoder(lexicon: SwipeLexicon, var layout: SwipeLayout) {
-    private class Entry(val word: String, val keys: String, val prior: Double)
+    private class Entry(val word: String, val keys: String, val prior: Double, val frequency: Int)
 
     private val byEnds = HashMap<Int, MutableList<Entry>>()
 
@@ -55,7 +56,7 @@ internal class SwipeDecoder(lexicon: SwipeLexicon, var layout: SwipeLayout) {
                 val prior = (ln(max(1, item.frequency).toDouble()) - top) * PRIOR_CURVE +
                     (item.frequency - lexicon.maxFrequency) * PRIOR_LINEAR
                 byEnds.getOrPut(ends(keys.first(), keys.last())) { mutableListOf() }
-                    .add(Entry(item.word, keys, prior))
+                    .add(Entry(item.word, keys, prior, item.frequency))
             }
         }
     }
@@ -87,9 +88,9 @@ internal class SwipeDecoder(lexicon: SwipeLexicon, var layout: SwipeLayout) {
             // A finger aims at the first and last letters: this separates "hello" from "help".
             val tips = square(path.first().x - keyX[0]) + square(path.first().y - keyY[0]) +
                 square(path.last().x - keyX[count - 1]) + square(path.last().y - keyY[count - 1])
-            val score = -(tips / TIP_SCALE_SQUARED + square(place / PLACE_SCALE) + square(shape / SHAPE_SCALE) + square(passed / PASS_SCALE) +
-                square((ideal - length) / (LENGTH_SCALE + ideal * LENGTH_SCALE_RATIO))) + entry.prior
-            insert(best, SwipeCandidate(entry.word, score), limit)
+            val fits = -(tips / TIP_SCALE_SQUARED + square(place / PLACE_SCALE) + square(shape / SHAPE_SCALE) + square(passed / PASS_SCALE) +
+                square((ideal - length) / (LENGTH_SCALE + ideal * LENGTH_SCALE_RATIO)))
+            insert(best, SwipeCandidate(entry.word, fits + entry.prior, fits, entry.frequency), limit)
         }
         return best
     }
@@ -120,7 +121,7 @@ internal class SwipeDecoder(lexicon: SwipeLexicon, var layout: SwipeLayout) {
     }
 
     companion object {
-        const val MAX_RESULTS = 8
+        const val MAX_RESULTS = 24
         const val MAX_POINTS = 4096
         internal const val SAMPLES = 40
         private const val MIN_LENGTH = 0.45f

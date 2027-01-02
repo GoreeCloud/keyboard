@@ -28,16 +28,16 @@ internal object TypingData {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "keyboard-words").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private var lexicon: SwipeLexicon? = null
+    private var model: LanguageModel? = null
+    private var known: KnownNames? = null
     private var asked = false
     private var version = 0
-    /** The finder and helper hold, or will soon hold, the bundled list and nothing else. */
-    private var builtFromListOnly = true
+    /** What the lists in use were made from, so that nothing is built twice. */
+    private var builtFrom: Any? = null
     private var personal: Set<String>? = null
     var words: WordHelper? = null
         private set
     var decoder: SwipeDecoder? = null
-        private set
-    var nextWords: NextWordList? = null
         private set
     var ready by mutableStateOf(false)
         private set
@@ -49,41 +49,51 @@ internal object TypingData {
             asked = true
             worker.execute {
                 val list = runCatching { app.assets.open(SwipeLexicon.ASSET).use(SwipeLexicon::read) }.getOrNull() ?: return@execute
-                val finder = SwipeDecoder(list, SwipeLayout.qwerty())
-                val helper = WordHelper(list)
-                main.post { lexicon = list; decoder = finder; words = helper; ready = true; personalWords(app) }
-                // Last, because typing help works without it.
-                val next = runCatching { app.assets.open(NextWordList.ASSET).use(NextWordList::read) }.getOrNull()
-                main.post { nextWords = next }
+                // Typing help works without these two, only less well.
+                val best = runCatching { app.assets.open(LanguageModel.ASSET).use(LanguageModel::read) }.getOrNull()
+                val names = runCatching { app.assets.open(KnownNames.ASSET).use(KnownNames::read) }.getOrNull()
+                // Only the fact, for a test on a device: a missing list must not go unnoticed again.
+                if (best == null || names == null) android.util.Log.w("Keyboard", "A bundled language list is missing")
+                main.post {
+                    lexicon = list; model = best; known = names
+                    build(app)
+                    Habits.load(app) { build(app) }
+                }
             }
-        } else if (personal == null) personalWords(app)
+        } else if (personal == null) build(app)
     }
 
-    /** Called again after the person changes their saved words. */
-    fun personalChanged(context: Context) { personal = null; personalWords(context.applicationContext) }
+    /** Called again after the person changes their saved words, or switches a list or learning on or off. */
+    fun personalChanged(context: Context) { personal = null; build(context.applicationContext) }
 
-    /** Words that the person added: their own, the topics they turned on and the packs they installed. */
-    private fun personalWords(app: Context) {
+    /** The bundled list, and what the person added: their own words, the topics they turned on and the packs they installed. */
+    private fun build(app: Context) {
         val list = lexicon ?: return
         // The encrypted stores are opened on the main thread only, like everywhere else in the app.
         val own = runCatching { PersonalDictionaryStore(app).load() }.getOrDefault(emptySet())
-        val extra = KeyboardSettings.choices.topics.flatMap { it.words }.toSet() +
+        val choices = KeyboardSettings.choices
+        val extra = choices.topics.flatMap { it.words }.toSet() +
             runCatching { InstalledPackStore(app).load() }.getOrDefault(emptyList()).flatMap { it.words }
         personal = own
         WordPacks.load(app)
         val packs = WordPacks.installed
-        val plain = own.isEmpty() && extra.isEmpty() && packs.isEmpty()
-        // Without words of the person's own, the lists that were built at the start are the right ones.
-        // [version] stays as it is: a build that is still on its way to this same state must count.
-        if (plain && builtFromListOnly) return
-        builtFromListOnly = plain
+        val habits = if (choices.learn) Habits.patterns else null
+        val kinds = setOfNotNull(KnownNames.Kind.HYPHENATED.takeIf { choices.hyphenated }, KnownNames.Kind.NAMES.takeIf { choices.names }, KnownNames.Kind.GOREECLOUD.takeIf { choices.goreecloud })
+        val from = listOf(own, extra, packs.toString(), kinds, System.identityHashCode(habits))
+        if (from == builtFrom) return
+        builtFrom = from
         val wanted = ++version
+        val learned = habits?.ownWords().orEmpty().toSet()
+        val model = model
+        val names = known
         worker.execute {
             val more = if (packs.isEmpty()) emptyList() else WordPacks.words(app)
-            val all = runCatching { withPersonal(withPacks(list, more), own, extra) }.getOrDefault(list)
+            val all = runCatching { withPersonal(withPacks(withPacks(list, names?.words(kinds).orEmpty()), more), own, extra + learned) }.getOrDefault(list)
             val finder = SwipeDecoder(all, SwipeLayout.qwerty())
-            val helper = WordHelper(all)
-            main.post { if (wanted == version) { decoder = finder; words = helper } }
+            lateinit var helper: WordHelper
+            val language = Language(model, PhraseBook(names?.phrases(kinds).orEmpty()), habits) { helper.rank(it) }
+            helper = WordHelper(all, language = language, misspelled = names?.misspelled.orEmpty())
+            main.post { if (wanted == version) { decoder = finder; words = helper; ready = true } }
         }
     }
 
@@ -129,5 +139,6 @@ internal fun typingRules(inputType: Int, policy: EditorPolicy, choices: Keyboard
     val declined = inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
     val helps = !address && !declined
     return TypingRules(swipe = choices.swipe, suggest = helps && choices.suggest, fix = helps && choices.fix,
-        prose = !address, readsNearby = true, predict = helps && choices.predict, grammar = helps && choices.grammar)
+        prose = !address, readsNearby = true, predict = helps && choices.predict, grammar = helps && choices.grammar,
+        learn = helps && choices.learn && !choices.privately)
 }

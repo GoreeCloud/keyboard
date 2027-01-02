@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
         if (personal == null || !hasWindowFocus()) return
         try {
             val next = change(dictionary.load())
-            if (next == null) { status = "Not saved. Use one word with English letters only."; return }
+            if (next == null) { status = "Not saved. Use English letters only, and at most ${DictionaryCatalog.MAX_PERSONAL} words."; return }
             dictionary.save(next)
             personal = next
             status = done
@@ -205,7 +205,7 @@ class MainActivity : ComponentActivity() {
             Page.LOOKUP -> SettingsPage(page.title, back) { Padded { lookup.Panel() } }
             Page.PRIVACY -> SettingsPage(page.title, back) {
                 PageText("Keyboard goes online only for what you turn on under Internet and AI, and only when you tap. It has no permission to use the microphone, your contacts or your files.")
-                PageText("To suggest, fix and undo words, it looks at a few characters beside the cursor while you type. It never does this in password boxes, and it never stores or logs what you type.")
+                PageText("To suggest, fix and undo words, it looks at a few characters beside the cursor while you type. It never does this in password boxes, and it never stores or logs your sentences. If it learns how you write, it keeps single words and how often they follow each other, encrypted on this phone. You can turn that off and delete it under Suggestions and next words.")
                 PageText("It keeps what you save yourself: your words, snippets, word packs, the last emoji you used, your AI address and key, and these settings. It also keeps what you copy, for 10 minutes or as long as it is pinned; you can turn that off under Copied text. Everything personal is encrypted on this phone and left out of backups.")
                 PageText("Private typing, in the tools, keeps nothing and goes online for nothing until you turn it off.")
                 AnalyticsPanel(analytics,
@@ -230,14 +230,14 @@ class MainActivity : ComponentActivity() {
         if (words != null) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(colors.raised).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
-                    if (draft.isEmpty()) Text("Add a word", Modifier.clearAndSetSemantics { }, colors.soft, fontSize = 16.sp)
-                    BasicTextField(draft, { draft = it.take(24) }, Modifier.fillMaxWidth().semantics { contentDescription = "Add a word" },
+                    if (draft.isEmpty()) Text("Add a word or paste a list", Modifier.clearAndSetSemantics { }, colors.soft, fontSize = 16.sp)
+                    BasicTextField(draft, { draft = it.take(20_000) }, Modifier.fillMaxWidth().semantics { contentDescription = "Add a word" },
                         textStyle = TextStyle(colors.onKey, fontSize = 16.sp), singleLine = true, cursorBrush = SolidColor(colors.accent),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
                 }
                 SoftButton("Save word", enabled = draft.isNotBlank()) {
                     val word = draft
-                    changeWords("Saved on this phone") { DictionaryCatalog.add(it, word) }
+                    changeWords("Saved on this phone") { DictionaryCatalog.addAll(it, word) }
                     if (status == "Saved on this phone") draft = ""
                 }
             }

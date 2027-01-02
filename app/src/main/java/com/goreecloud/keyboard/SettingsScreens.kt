@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import com.goreecloud.keyboard.online.WordPacks
 import com.goreecloud.keyboard.online.WordPack
 import com.goreecloud.keyboard.online.OnlineRules
+import com.goreecloud.keyboard.live.Habits
 import com.goreecloud.keyboard.live.TypingData
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -53,7 +55,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 /** Every settings page and the page that Back returns to. [personal] pages show saved text and stay out of screenshots. */
 internal enum class Page(val title: String, val parent: Page?, val personal: Boolean = false, val words: String = "", val detail: String? = null) {
     HOME("Keyboard", null),
-    TYPING("Suggestions and next words", HOME, words = "predict phrases sentence try"),
+    TYPING("Suggestions and next words", HOME, words = "predict phrases sentence try learn habits forget"),
     SPELLING("Spelling and grammar", HOME, words = "fix autocorrect correction slips capital full stop"),
     SWIPE("Swipe typing", HOME, words = "slide trail cursor delete gesture"),
     LOOK("Themes and colors", HOME, words = "white mist tinted night black dark light style keys outline lagoon ember iris moss sky rose honey plum mint coral navy graphite"),
@@ -130,10 +132,26 @@ private fun set(change: (KeyboardChoices) -> KeyboardChoices) = KeyboardSettings
 @Composable internal fun TypingPage(back: () -> Unit, sample: String, changeSample: (String) -> Unit) {
     val colors = LocalKeyboardColors.current
     val c = KeyboardSettings.choices
+    val context = LocalContext.current
+    var asking by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { Habits.load(context) { TypingData.personalChanged(context) } }
     SettingsPage(Page.TYPING.title, back) {
         SwitchRow(Glyph.BOARD, "Suggest words", "While you type or swipe", c.suggest) { on -> set { it.copy(suggest = on) } }
         SwitchRow(Glyph.NEXT_LINE, "Predict next words", "Words and short phrases, counted from English sentences", c.predict) { on -> set { it.copy(predict = on) } }
-        PageText("Suggestions are always off in password boxes. Nothing you write is stored or learned.")
+        SwitchRow(Glyph.WORDS, "Learn how I write", "Which words you often use, and what follows them", c.learn) { on -> set { it.copy(learn = on) }; TypingData.personalChanged(context) }
+        PageText("Learning keeps words and counts, never whole sentences. They are encrypted on this phone, and nothing is sent. It is always off in password boxes, in private boxes and during private typing.")
+        if (Habits.count > 0) Column(Modifier.padding(18.dp, 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (asking) PanelText("Delete ${Habits.count} learned words? This cannot be undone.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (asking) QuietButton("Keep", "Keep what was learned") { asking = false }
+                SoftButton(if (asking) "Delete" else "Delete what was learned") {
+                    if (!asking) asking = true
+                    else { asking = false; Habits.erase(context) { failed = !it }; TypingData.personalChanged(context) }
+                }
+            }
+        }
+        if (failed) PageText("It could not be deleted completely. Try again.")
         PageHeading("Try it")
         // The frame belongs to the text field, so that the whole box moves above the keyboard.
         BasicTextField(sample, { changeSample(it.take(500)) }, Modifier.padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth().semantics { contentDescription = "Type a sample" },
@@ -278,6 +296,10 @@ private fun set(change: (KeyboardChoices) -> KeyboardChoices) = KeyboardSettings
     }
     PageHeading("On this phone")
     SettingRow(Glyph.WORDS, "English (US)", "More than 100,000 words")
+    val c = KeyboardSettings.choices
+    SwitchRow(Glyph.WORDS, "Hyphenated words", "up-to-date, first-party, open-source", c.hyphenated) { on -> set { it.copy(hyphenated = on) }; changed() }
+    SwitchRow(Glyph.WORDS, "Well-known names", "Teams, artists, games, movies, TV shows and more", c.names) { on -> set { it.copy(names = on) }; changed() }
+    SwitchRow(Glyph.WORDS, "GoreeCloud Dictionary", "The apps and terms of GoreeCloud", c.goreecloud) { on -> set { it.copy(goreecloud = on) }; changed() }
     WordPack.entries.filter { it in WordPacks.installed }.forEach { pack(it) }
     WordPack.entries.filter { it !in WordPacks.installed }.groupBy { it.language }.toSortedMap(compareByDescending { it }).forEach { (language, packs) ->
         PageHeading(if (language) "Languages" else "Subjects")
@@ -303,7 +325,7 @@ private fun set(change: (KeyboardChoices) -> KeyboardChoices) = KeyboardSettings
         PageText("The keyboard does not open: choose Keyboard again in setup, from the first settings page.")
         PageHeading("About")
         PageText("Keyboard $version, by GoreeCloud. Open source under the MIT License.")
-        PageText("The English word list comes from the Android Open Source Project, under the Apache License 2.0. Emoji names come from Unicode, under the Unicode License v3. Keyboard uses AndroidX and Kotlin, under the Apache License 2.0.")
+        PageText("The English word list comes from the Android Open Source Project, under the Apache License 2.0. Predictions were counted from the sentences of Tatoeba, tatoeba.org, under CC BY 2.0 FR. Well-known names come from Wikidata. Emoji names come from Unicode, under the Unicode License v3. Keyboard uses AndroidX and Kotlin, under the Apache License 2.0.")
     }
 }
 

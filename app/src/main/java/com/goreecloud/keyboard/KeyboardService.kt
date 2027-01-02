@@ -52,6 +52,7 @@ import com.goreecloud.keyboard.live.EditorPort
 import com.goreecloud.keyboard.live.EmojiCatalog
 import com.goreecloud.keyboard.live.RecentEmoji
 import com.goreecloud.keyboard.live.TypingController
+import com.goreecloud.keyboard.live.Habits
 import com.goreecloud.keyboard.live.TypingData
 import com.goreecloud.keyboard.live.typingRules
 import com.goreecloud.keyboard.online.AiLanguage
@@ -272,7 +273,6 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             offerSwitch = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && shouldOfferSwitchingToNextInputMethod(), opened = screen.opened + if (opened) 1 else 0)
         TypingData.load(this)
         typing.words = TypingData.words
-        typing.nextWords = TypingData.nextWords
         typing.start(rules)
         settle()
         rhythm.configure(info, sequence)
@@ -290,6 +290,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         cursor = -1
         inputType = 0
         typing.start(typingRules(0, none.policy, KeyboardSettings.choices))
+        Habits.save(this)
         secure(false)
         screen = KeyboardScreen(none.copy(generation = sequence), emoji = screen.emoji, recent = screen.recent, opened = screen.opened)
     }
@@ -329,8 +330,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private fun settle() {
         typing.snippets = Snippets.all.orEmpty().associate { it.short to it.text }
         typing.doubleSpace = KeyboardSettings.choices.doubleSpace
-        if (typing.words !== TypingData.words || typing.nextWords !== TypingData.nextWords) {
-            typing.words = TypingData.words; typing.nextWords = TypingData.nextWords; typing.refresh()
+        if (typing.words !== TypingData.words) {
+            typing.words = TypingData.words; typing.refresh()
         }
         val mode = session.mode
         var next = session
@@ -377,12 +378,12 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     }
 
     private val handler = object : KeyboardHandler {
-        override fun key(key: KeyBox) {
+        override fun key(key: KeyBox, touch: SwipePoint?) {
             if (!editable) return
             if (screen.note != null) screen = screen.copy(note = null)
             if (screen.panel == Panel.EMOJI_SEARCH && search(key)) return
             when (key.kind) {
-                KeyKind.LETTER -> character(session.mode.character(key.id[0]))
+                KeyKind.LETTER -> letter(session.mode.character(key.id[0]), touch)
                 KeyKind.DIGIT, KeyKind.SYMBOL, KeyKind.PUNCTUATION -> character(key.id)
                 KeyKind.SPACE -> {
                     typing.space(SystemClock.uptimeMillis())
@@ -399,9 +400,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
         override fun capsLock() { if (editable) changeMode(SessionModeAction.CAPS_LOCK) }
 
-        override fun character(text: String) {
+        override fun character(text: String) = letter(text, null)
+
+        private fun letter(text: String, touch: SwipePoint?) {
             if (!editable) return
-            if (typing.character(text) && session.mode.letterCase == LetterCase.SHIFT) changeMode(SessionModeAction.CHARACTER_COMMITTED)
+            if (typing.character(text, touch) && session.mode.letterCase == LetterCase.SHIFT) changeMode(SessionModeAction.CHARACTER_COMMITTED)
             settle()
         }
 

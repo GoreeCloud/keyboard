@@ -52,6 +52,12 @@ internal data class KeyboardChoices(
     /** Subjects whose words are added to suggestions and swiping. */
     val topics: Set<DomainDictionary> = emptySet(),
     val predict: Boolean = true,
+    /** Counts which words the person uses, encrypted on this phone. */
+    val learn: Boolean = true,
+    /** The lists that come with the keyboard. */
+    val hyphenated: Boolean = true,
+    val names: Boolean = true,
+    val goreecloud: Boolean = true,
     val grammar: Boolean = true,
     /** What is copied on the phone waits in the keyboard for ten minutes. */
     val history: Boolean = true,
@@ -127,7 +133,7 @@ internal object KeyboardSettings {
         "accent" to value.accent.name, "style" to value.style.name, "shape" to value.shape.name, "nightWithPhone" to value.nightWithPhone,
         "hand" to value.hand.name, "letters" to value.letters.name, "height" to value.height, "setupDone" to value.setupDone,
         // Not "predict": test builds before January 1, 2027 stored that as off without the person choosing it.
-        "nextWords" to value.predict, "grammar" to value.grammar, "history" to value.history,
+        "nextWords" to value.predict, "learn" to value.learn, "hyphenated" to value.hyphenated, "names" to value.names, "goreecloud" to value.goreecloud, "grammar" to value.grammar, "history" to value.history,
         "sound" to value.sound, "hold" to value.hold.name, "doubleSpace" to value.doubleSpace, "commaKey" to value.commaKey,
         "floating" to value.floating, "floatX" to value.floatX, "floatY" to value.floatY, "privately" to value.privately,
         "internet" to value.internet, "ai" to value.ai, "translate" to value.translate, "lookUp" to value.lookUp,
@@ -157,7 +163,8 @@ internal object KeyboardSettings {
             hand = one(values["hand"], base.hand), letters = one(values["letters"], base.letters),
             height = number("height", KeyboardChoices.HEIGHT, base.height), setupDone = flag("setupDone", base.setupDone),
             topics = list<DomainDictionary>(values["topics"]).toSet(),
-            predict = flag("nextWords", base.predict), grammar = flag("grammar", base.grammar), history = flag("history", base.history),
+            predict = flag("nextWords", base.predict), learn = flag("learn", base.learn), hyphenated = flag("hyphenated", base.hyphenated),
+            names = flag("names", base.names), goreecloud = flag("goreecloud", base.goreecloud), grammar = flag("grammar", base.grammar), history = flag("history", base.history),
             sound = flag("sound", base.sound), hold = one(values["hold"], base.hold), doubleSpace = flag("doubleSpace", base.doubleSpace),
             commaKey = flag("commaKey", base.commaKey),
             floating = flag("floating", base.floating), floatX = number("floatX", KeyboardChoices.PLACE, base.floatX),

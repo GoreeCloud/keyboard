@@ -126,7 +126,8 @@ internal data class KeyboardScreen(
 )
 
 internal interface KeyboardHandler {
-    fun key(key: KeyBox)
+    /** [touch] is where a letter was hit, in the units of the swipe layout. It is used for the word being typed and then dropped. */
+    fun key(key: KeyBox, touch: SwipePoint? = null)
     fun capsLock()
     fun character(text: String)
     fun swipe(path: List<SwipePoint>, layout: SwipeLayout): Boolean
@@ -156,6 +157,7 @@ internal interface KeyboardHandler {
     fun switchKeyboard()
 }
 
+private val PlainKeys = SwipeLayout.qwerty().centers
 internal val StripHeight = 50.dp
 /** What lights up when a tool or word is pressed. The place that can be touched is higher, but must not seem to reach the keys. */
 internal val MarkHeight = 38.dp
@@ -258,6 +260,13 @@ private val Bounce = CubicBezierEasing(.2f, 1.3f, .4f, 1f)
         val tracker = remember {
             TouchTracker(object : TouchActions {
                 override fun tap(key: KeyBox) = current.key(key)
+                override fun letter(key: KeyBox, x: Float, y: Float) {
+                    val live = currentGrid
+                    val own = live.swipeLayout?.centers?.get(key.id[0])
+                    val plain = PlainKeys[key.id[0]]
+                    // The word list thinks in keys of one size. What counts is how far from the middle of the key the finger was.
+                    current.key(key, if (own == null || plain == null) null else SwipePoint(plain.x + x / live.unit - own.x, plain.y + (y / live.unit - own.y)))
+                }
                 override fun capsLock() = current.capsLock()
                 override fun alternate(text: String) = current.character(text)
                 override fun swipe(path: List<SwipePoint>) {
@@ -573,13 +582,16 @@ internal fun actionGlyph(label: String): Glyph = when (label) {
     val colors = LocalKeyboardColors.current
     val generation = screen.session.generation
     val strip = screen.strip
+    // Only what changes is shown, so that it fits: "could of" and "could have", without the "been" after both.
+    val old = chip.original.orEmpty().trim().split(' '); val new = chip.text.trim().split(' ')
+    val same = old.asReversed().zip(new.asReversed()).takeWhile { it.first == it.second }.size.coerceAtMost(minOf(old.size, new.size) - 1)
     key(generation, strip) {
         Row(Modifier.weight(1f).height(40.dp).clip(CircleShape).background(colors.tint).clickable(role = Role.Button) { handler.choose(0, generation, strip) }
             .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(0, generation, strip); true } }
             .padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            Text(chip.original.orEmpty().trim(), Modifier.weight(1f, fill = false), colors.onTint.copy(alpha = .85f), fontSize = 16.sp, textDecoration = TextDecoration.LineThrough, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(old.dropLast(same).joinToString(" "), Modifier.weight(1f, fill = false), colors.onTint.copy(alpha = .85f), fontSize = 16.sp, textDecoration = TextDecoration.LineThrough, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Glyph(Glyph.GO, colors.onTint, size = 17.dp)
-            Text(chip.text.trim(), Modifier.weight(1.2f, fill = false), colors.onTint, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(new.dropLast(same).joinToString(" "), Modifier.weight(1.2f, fill = false), colors.onTint, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button) { handler.keepGrammar(generation, strip) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
             Text("Keep", color = colors.onKey, fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -605,7 +617,7 @@ internal fun actionGlyph(label: String): Glyph = when (label) {
             val touch = remember { MutableInteractionSource() }
             val main = index == middle
             val phrase = chip?.text?.trim()?.indexOf(' ') ?: -1
-            Box(Modifier.weight(if (phrase > 0) 1.7f else if (main) 1.2f else 1f).height(44.dp)
+            Box(Modifier.weight(if (phrase > 0) 1.7f else if ((chip?.text?.length ?: 0) > 8) 1.5f else if (main) 1.2f else 1f).height(44.dp)
                 .then(if (chip == null) Modifier else Modifier.clickable(touch, null, role = Role.Button) { handler.choose(index, generation, strip) }
                     .clearAndSetSemantics { contentDescription = spoken(chip); role = Role.Button; onClick { handler.choose(index, generation, strip); true } }),
                 contentAlignment = Alignment.Center) {
@@ -634,6 +646,7 @@ private fun spoken(chip: Chip): String = when (chip.kind) {
     ChipKind.KEEP_TYPED -> "Keep what you typed: ${chip.text}"
     ChipKind.NEXT -> "Next word: ${chip.text}"
     ChipKind.GRAMMAR -> "Grammar suggestion: ${chip.text.trimEnd()}"
+    ChipKind.JOIN -> "With a hyphen: ${chip.text}"
 }
 
 @Composable private fun HeldLayer(held: () -> HeldChoices?, left: Float, top: Float) {

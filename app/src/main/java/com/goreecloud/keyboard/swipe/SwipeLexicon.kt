@@ -32,10 +32,10 @@ internal class SwipeLexicon(val words: List<SwipeWord>) {
 
     companion object {
         const val MAX_WORDS = 200_000
-        const val MAX_WORD = 24
+        const val MAX_WORD = 32
         const val MAX_BYTES = 4 * 1024 * 1024
         const val ASSET = "lexicon/en_US.tsv"
-        private val VALID = Regex("\\p{L}+(?:'\\p{L}+)*'?")
+        private val VALID = Regex("\\p{L}+(?:['-]\\p{L}+)*'?")
 
         /** Lines are `word<TAB>frequency`; lines starting with `#` describe the source. */
         fun read(input: InputStream): SwipeLexicon {

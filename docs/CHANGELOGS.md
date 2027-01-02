@@ -1,5 +1,26 @@
 # Changelogs
 
+## 2027-01-02 — the best word in the middle (development candidate, 0.3.2-dev, version code 8)
+- The most likely next word stands in the lit place in the middle. Long suggestions get more room.
+
+## 2027-01-02 — the bundled lists reach the phone (development candidate, 0.3.1-dev, version code 7)
+- **Fixed:** hyphenated words, well-known names, misspellings and the GoreeCloud Dictionary were missing on phones in 0.3.0-dev. Android's packaging unpacks files that end in `.gz` and drops the ending, so the app did not find its list. Unit tests read the file directly and could not see this; the runtime test now types "uptodate". A missing list is also noted in the system log.
+- When only a capital was added, as in "I", the next words are shown in place of the fix. Delete still takes it back.
+- A word whose fix was taken back once counts as the person's own when it is used again, not at once. Counts from 0.3.0-dev start anew.
+
+## 2027-01-02 — a new language engine (development candidate, 0.3.0-dev, version code 6)
+- **One engine for everything.** Next words, half-typed words, fixes and swipes are all weighed in the same way: how likely is this word here, and how far is it from what the fingers did. It replaces the counted next-word list.
+- **A language model of our own** (5.5 MB, offline) looks at the two words before, the one before, and the kinds of words before. The 64 kinds are learned, and come out as verbs, pronouns, adjectives, family members, places and so on.
+- **Autocorrect** knows where the finger landed on each key, common spelling slips, doubled and missing letters, and about 400 misspellings that always mean one word. Delete brings back what was typed, and that word is then left alone.
+- **Joined words** are taken apart: "todetect" becomes "to detect", also when the finger hit a letter above the space bar.
+- **Hyphenated words** are words: about 1,100 are known, "uptodate" becomes "up-to-date", and "open source" offers "open-source".
+- **Well-known names** are on from the start: teams, leagues, artists, games, films, shows, people, brands, books and characters. "Taylor" leads to "Swift". A slip never becomes a little-known name by itself.
+- **GoreeCloud Dictionary:** the public names and terms of GoreeCloud. Nothing private is in it.
+- **Learning how you write,** on at first and with its own switch: words, pairs and triples with a count, never a sentence. Encrypted on the phone with its own key, outside every backup, never in password or private boxes or during private typing, and deleted with one button.
+- **My words** takes a pasted list, words with a hyphen, and up to 2,000 words.
+- A grammar suggestion shows only what changes, so that it fits.
+- Measured on places in sentences that were kept apart; see [swipe typing](SWIPE_TYPING.md). **These are simulations. A real hand can do better or worse.**
+
 ## 2027-01-02 — the new look, tools, snippets, and optional internet (development candidate, 0.2.0-dev, version code 5)
 - **The approved new look:** rounded board, the ribbon on the space bar, an emoji key, a lit middle suggestion, and the grammar fix shown as from and to with "Keep". The comma is the first choice of a held full stop; a comma key can take the place of the emoji key in settings.
 - **Themes:** six styles (White, Mist, Tinted, Full color, Night, Black), four key shapes and twelve colors, each checked for contrast by a unit test. Night can follow the phone.
